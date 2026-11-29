@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+### New
+
+- Full-body 3D models that cheer, dance and cry through the race, now the default picture (Options › Breakdown › Picture). Models last until you reload or log out.
+- Restart the game after updating.
+
 ## 0.9.0
 
 ### New
