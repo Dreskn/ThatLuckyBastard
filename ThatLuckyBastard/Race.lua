@@ -14,17 +14,25 @@ local _, ns = ...
 -- as it is: the columns in their places on the podium, with the rest
 -- (awards, shares, loot, the footer, the bench). A click on the columns
 -- skips to the end. About seven seconds.
+-- Players' models (the 3D picture) stand in the heads, cheer when one of
+-- the three lands in their column, and play their place (Models.lua);
+-- once the run is in, the winner dances and the others play their award.
 
 local Breakdown = ns.Breakdown
 local race, footLines, cols, f = Breakdown.race, Breakdown.footLines, Breakdown.cols, Breakdown.f
 local scroll, content, Render = Breakdown.scroll, Breakdown.content, Breakdown.Render
 local DisplayName, Money = Breakdown.DisplayName, Breakdown.Money
 local SCREENSHOT_DELAY = Breakdown.SCREENSHOT_DELAY
+local Models = Breakdown.Models
 
 -- Seconds: a beat before the first piece, a while on the piles once the
 -- places are shown (Coins.lua says when), the race fading out, the run
 -- fading in.
 local HOLD, PAUSE, OUT, IN = 0.3, 1.5, 0.4, 0.5
+-- With models in the heads: a longer while on the piles, for their
+-- emotes; and how long a model cheers an item of the three landing in
+-- its column.
+local PAUSE_MODELS, CHEER = 2.5, 1.3
 -- A racing column is this much taller than its head, for its pile: as
 -- much as the window has room for under the heads, within these.
 local ROOM_MIN, ROOM_MAX = 150, 260
@@ -88,16 +96,25 @@ local function Counted(value)
     return text
 end
 
+-- Whether one of the three landed in column `i` a moment ago, `loot`
+-- seconds into the loot.
+local function Cheering(i, loot)
+    for _, piece in ipairs(lay.plan.finale) do
+        if piece.col == i and loot >= piece.tl and loot < piece.tl + CHEER then return true end
+    end
+    return false
+end
+
 -- Puts the columns where the race has got to.
 local function Apply()
     local t = startedAt and (GetTime() - startedAt) or 0
     local plan = lay.plan
     local loot = t - HOLD -- how far into the loot
     local down = HOLD + plan.endAt -- when the places are shown
-    local swap = down + PAUSE + OUT -- when the race is gone and the run comes in
+    local swap = down + lay.pause + OUT -- when the race is gone and the run comes in
     local over = t >= swap
     -- Everything fades: the race out, then the run in.
-    content:SetAlpha(over and math.min(1, (t - swap) / IN) or 1 - math.max(0, math.min(1, (t - down - PAUSE) / OUT)))
+    content:SetAlpha(over and math.min(1, (t - swap) / IN) or 1 - math.max(0, math.min(1, (t - down - lay.pause) / OUT)))
     -- The loot, the totals so far and the bars, put away with the race.
     if not over then
         ns.Coins.Apply(loot, 1, lay.sound)
@@ -118,6 +135,19 @@ local function Apply()
         c.market:SetAlpha((placed or value > 0) and 1 or 0)
         c.rank:SetAlpha(placed and 1 or 0)
         c.medal:SetAlpha(placed and 1 or 0)
+        -- A model stands, cheers an item of the three, plays its place,
+        -- and once the run is in, its emote for the run (Columns.lua).
+        if c.modelFor then
+            local emote = "stand"
+            if over then
+                emote = c.model.runEmote or "stand"
+            elseif placed then
+                emote = Models.PlaceEmote(p.rank, #lay.players)
+            elseif Cheering(i, loot) then
+                emote = "cheer"
+            end
+            Models.Play(c.model, emote)
+        end
         -- Side by side in name order and as tall as the race needs, then,
         -- once the race is gone, in its place on the podium at its own
         -- height (a receipt torn off at its own length).
@@ -163,8 +193,13 @@ function race.Lay(players, pitch, tall, paper, tint, head)
     for slot, i in ipairs(order) do from[i] = slot - 1 end
     for i in ipairs(players) do frames[i] = cols[i] end
     local room = math.max(ROOM_MIN, math.min(ROOM_MAX, math.floor(scroll:GetHeight() - head - 8)))
+    local models = false
+    for i in ipairs(players) do
+        if cols[i].modelFor then models = true end
+    end
     lay = { players = players, pitch = pitch, tall = tall, paper = paper, tint = tint, from = from,
             head = head, high = head + room, sound = ns.db.options.ceremonySound,
+            pause = models and PAUSE_MODELS or PAUSE,
             plan = ns.Coins.Plan(frames, players, head, room, paper) }
     detail = nil -- the draw may have made new rows
     for _, c in ipairs(cols) do c.counted = nil end -- and written the totals as they end
@@ -221,7 +256,7 @@ driver:SetScript("OnUpdate", function()
     if not race.on then return end
     if not lay then return end
     startedAt = startedAt or GetTime()
-    if GetTime() - startedAt >= HOLD + lay.plan.endAt + PAUSE + OUT + IN then Finish() else Apply() end
+    if GetTime() - startedAt >= HOLD + lay.plan.endAt + lay.pause + OUT + IN then Finish() else Apply() end
 end)
 driver:SetScript("OnHide", function() race.Cancel() end)
 curtain:SetScript("OnClick", Finish)

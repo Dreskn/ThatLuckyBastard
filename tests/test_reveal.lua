@@ -17,6 +17,7 @@ Fire("PLAYER_ENTERING_WORLD", true, false)
 local db = ThatLuckyBastardDB
 local o = db.options
 o.ticker, o.streak = false, false
+o.portrait = "2d" -- the race without models; with them, near the end
 local main = ThatLuckyBastardFrame
 
 -- Items worth 5g, 4g, 2g and 1g at the vendor (bind on pickup: no auction price).
@@ -783,6 +784,69 @@ piece = PiecesOf("Mira Vale")[1]
 check(not piece.tex:IsDesaturated() and piece.tex.__tint[1] == 1 and piece.box.edge.__color[3] > 0.8,
       "back in Modern, in colour again, with their quality's border")
 curtain.__scripts.OnClick(curtain, "LeftButton")
+Reset()
+main:Hide()
+
+print("-- with models")
+-- The 3D picture: each model is caught in the dungeon, with everyone
+-- near, and the run is left with the group out of sight (still inside,
+-- say). Each model stands in its column's head, cheers an item of the
+-- three landing in its column, plays its place, and its award once the
+-- run is in.
+local Models = ns.Breakdown.Models
+o.portrait = "3d"
+WORLD.visible = true
+s = Run(9124, "Model Keep")
+for _, w in ipairs(FRAMES) do
+    if w.__events and w.__events.START_LOOT_ROLL and w.__scripts.OnUpdate then w.__scripts.OnUpdate(w, 5) end
+end
+WORLD.visible = false
+began = nil
+PICTURES = {}
+Leave()
+local icons = 0
+for _, what in ipairs(PICTURES) do
+    if what == "class" then icons = icons + 1 end
+end
+local function Emote(name)
+    local anim = Col(name).frame.model.__anim
+    for emote, id in pairs(Models.ANIM) do
+        if id == anim then return emote end
+    end
+end
+At(HOLD + 0.1)
+local standing = true
+for _, w in ipairs(Cols()) do
+    if not (w.model:IsShown() and w.model.__anim == 0) then standing = false end
+end
+check(Racing() and #Cols() == 5 and standing and icons == 0,
+      "caught in the dungeon, everyone stands in their column's head as the loot starts falling, the group out of sight")
+local first = Plan().finale[1]
+local who = Plan().frames[first.col].hover.p.name
+At(HOLD + first.tl + 0.1)
+check(Emote(who) == "cheer", "the first of the three lands in " .. who .. "'s column: a cheer")
+At(HOLD + first.tl + 1.4)
+check(Emote(who) == "stand", "for a moment")
+At(Down() + 0.1)
+local placed = true
+for _, w in ipairs(Cols()) do
+    if w.model.__anim ~= Models.ANIM[Models.PlaceEmote(w.hover.p.rank, 5)] then placed = false end
+end
+check(placed and Emote("Mira Vale") == "dance" and Emote("Juno Ash") == "cry",
+      "with the places, each plays theirs: the winner dances, the last cries")
+At(Down() + 2.4)
+check(Racing() and Shade() == 1, "a longer while on the piles, for the emotes: 2.5 s, not 1.5")
+At(Down() + 2.5 + OUT + IN + 0.1)
+local awards = ns.RunAwards(s, ns.Summarize(s))
+local played = true
+for _, w in ipairs(Cols()) do
+    local p = w.hover.p
+    if p.rank ~= 1 and w.model.__anim ~= Models.ANIM[Models.AwardEmote(awards[p.name])] then played = false end
+end
+check(not Racing() and played and Emote("Mira Vale") == "dance",
+      "then the run is in: the winner keeps dancing, the others play their award")
+o.portrait = "2d"
+WORLD.visible = nil
 Reset()
 main:Hide()
 

@@ -530,7 +530,7 @@ do
     local get, set = Key("portrait")
     Choice(p, "Picture", {
         { "2D", "2d", "Portrait. Players out of sight show their class icon." },
-        { "3D", "3d", "Model, in the Columns layout. Players out of sight show their class icon." },
+        { "3D", "3d", "Full body, with emotes, in the Columns layout. Anyone you weren't near shows their class icon." },
         { "Class", "class", "Class icon." },
         { "None", "none" },
     }, get, set)

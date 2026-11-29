@@ -131,6 +131,10 @@ function known.GetUnit() return nil end
 -- or "class" (the class icon).
 PICTURES = {}
 function known.SetUnit(self, unit) PICTURES[#PICTURES + 1] = "model:" .. tostring(unit) end
+-- A model's animation (the last set, and how many times one was set), and
+-- how close its camera is (0: the whole body, 1: the face).
+function known.SetAnimation(self, anim) self.__anim, self.__anims = anim, (self.__anims or 0) + 1 end
+function known.SetPortraitZoom(self, zoom) self.__zoom = zoom end
 function known.SetTexture(self, path)
     if path == "Interface\\TargetingFrame\\UI-Classes-Circles" then PICTURES[#PICTURES + 1] = "class" end
     self.__texture, self.__color = path, nil
@@ -247,7 +251,16 @@ function UnitExists(unit) return unit == "player" or PartyMember(unit) ~= nil en
 function UnitIsUnit(a, b) return a == b end
 function UnitIsPlayer() return true end
 function UnitGUID(unit) return 'Player-1-' .. tostring(unit) end
-function UnitIsVisible() return WORLD.visible == true end -- close enough to be drawn
+-- Close enough to be drawn: everyone (WORLD.visible true), or only the
+-- members named in it (a table of names).
+function UnitIsVisible(unit)
+    if type(WORLD.visible) == "table" then
+        local m = PartyMember(unit)
+        return m ~= nil and WORLD.visible[m[1]] == true
+    end
+    return WORLD.visible == true
+end
+function InCombatLockdown() return WORLD.combat == true end
 function UnitIsDeadOrGhost() return WORLD.dead end
 function UnitGroupRolesAssigned(unit) if unit == "player" then return "HEALER" end local m = PartyMember(unit) return m and m[3] or "NONE" end
 function GetNumGroupMembers() return #WORLD.party end

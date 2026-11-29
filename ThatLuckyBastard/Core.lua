@@ -44,7 +44,7 @@ function ns.Title(sub)
 end
 
 ns.OPTION_DEFAULTS = {
-    portrait = "2d",     -- "3d", "2d", "class" or "none"
+    portrait = "3d",     -- "3d", "2d", "class" or "none"
     showVendor = true,   -- vendor value under each player
     showShare = true,    -- share of the run and over/under an equal split
     showIcons = true,    -- item icons

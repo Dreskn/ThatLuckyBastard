@@ -135,7 +135,7 @@ for _, label in ipairs({
 end
 check(box("tickerMin") and box("summaryLines") and box("maxHistory"), "every option is there under its new name, and three boxes")
 check(ticked("Open breakdown") and ticked("Race") and ticked("Valuable loot") and ticked("12g 34s") and ticked("Ask")
-      and ticked("2D") and ticked("Podium") and ticked("Columns") and ticked("TLB") and ticked("Modern")
+      and ticked("3D") and ticked("Podium") and ticked("Columns") and ticked("TLB") and ticked("Modern")
       and box("maxHistory"):GetText() == "300" and box("tickerMin"):GetText() == "5",
       "the defaults are chosen")
 
@@ -382,10 +382,10 @@ check(#POPUPS == 1 and POPUPS[1].which == "THATLUCKYBASTARD_DEFAULTS" and o.port
 local dialog = StaticPopupDialogs.THATLUCKYBASTARD_DEFAULTS
 check(dialog.button1 == "Every page" and dialog.button3 == "This page", "every page, or this one")
 dialog.OnAlt()
-check(o.portrait == "2d" and o.scale == 1.3 and o.cats.junk == false and o.ticker == false and db.theme == "classic",
+check(o.portrait == "3d" and o.scale == 1.3 and o.cats.junk == false and o.ticker == false and db.theme == "classic",
       "This page puts back the page on show alone: Breakdown's picture, not the size, the loot or the theme")
 dialog.OnAccept()
-check(o.portrait == "2d" and o.scale == 1 and o.cats.junk == true and o.ticker == true and db.theme == "modern",
+check(o.portrait == "3d" and o.scale == 1 and o.cats.junk == true and o.ticker == true and db.theme == "modern",
       "Every page puts everything back")
 check(o.maxHistory == 30 and o.minimapAngle == 100 and #db.history == 11,
       "but keeps the number of runs to keep, the minimap button's place and every run")

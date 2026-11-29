@@ -30,19 +30,23 @@ local FooterTexts, ItemLine = Breakdown.FooterTexts, Breakdown.ItemLine
 local NoLootLabel, GroupOf = Breakdown.NoLootLabel, Breakdown.GroupOf
 local HeadCode = Breakdown.HeadCode
 local RenderBench = Breakdown.RenderBench
+local Models = Breakdown.Models
 
--- mode: "3d" model, "2d" portrait, "class" icon or "none". A model or a
--- portrait needs the player in the group and in sight right now; anyone
--- else gets their class icon.
+-- mode: "3d" model, "2d" portrait, "class" icon or "none". A portrait
+-- needs the player in the group and in sight right now; a model too, or
+-- one caught while they were near, earlier in the session (Models.lua).
+-- Anyone else gets their class icon.
 --
 -- Pictures are framed in the player's class colour: a ring around the
 -- round 2D portrait / class icon, a square frame around the 3D model
--- (model frames cannot be masked to a circle).
+-- (model frames cannot be masked to a circle). The model is the player's
+-- whole body, playing emotes.
 local function SetPortrait(c, p, mode)
-    local tex, model = c.portrait, c.model
+    local tex = c.portrait
     local unit = (mode == "2d" or mode == "3d") and UnitForName(p.name) or nil
     if unit and not InSight(unit) then unit = nil end -- still inside the dungeon, say
-    local useModel = mode == "3d" and unit ~= nil
+    local model = mode == "3d" and Models.For(p.name, unit) or nil
+    local useModel = model ~= nil
     local useTexture = mode ~= "none" and not useModel
 
     local r, g, b = ClassRGB(p.class)
@@ -53,20 +57,10 @@ local function SetPortrait(c, p, mode)
     c.box:SetShown(useModel)
     c.boxInner:SetShown(useModel)
     tex:SetShown(useTexture)
-    model:SetShown(useModel)
-
-    if not useModel then
-        c.modelFor = nil
-        if useTexture then FillPortrait(tex, p, unit) end
-        return
-    end
-    -- c.modelFor: whose model the frame holds, so that it is only loaded
-    -- again when that changes (reloading makes it flicker).
-    if c.modelFor ~= p.name then
-        model:SetUnit(unit)
-        if model.SetPortraitZoom then model:SetPortraitZoom(1) end
-        c.modelFor = p.name
-    end
+    -- c.modelFor: whose model the column shows (the race plays its emotes).
+    Models.Set(c, model)
+    c.modelFor = model and p.name or nil
+    if useTexture then FillPortrait(tex, p, unit) end
 end
 
 local function GetCol(i)
@@ -81,18 +75,23 @@ local function GetCol(i)
     c.portrait:SetSize(48, 48)
     c.ring:SetSize(54, 54)
     c.ringInner:SetSize(50, 50)
-    c.model = CreateFrame("PlayerModel", nil, c)
-    c.model:SetSize(52, 52)
-    c.model:Hide()
+    -- Where a 3D model goes: the player's own kept model is laid over it
+    -- (Models.Set), and let go when the column hides (the window with it).
+    c.slot = CreateFrame("Frame", nil, c)
+    c.slot:SetSize(Models.W, Models.H)
+    c:SetScript("OnHide", function()
+        Models.Set(c, nil)
+        c.modelFor = nil
+    end)
 
     -- 3D model: class-coloured square frame with a dark backdrop.
     c.box = c:CreateTexture(nil, "BORDER", nil, 1)
-    c.box:SetSize(56, 56)
-    c.box:SetPoint("CENTER", c.model)
+    c.box:SetSize(Models.W + 4, Models.H + 4)
+    c.box:SetPoint("CENTER", c.slot)
     c.boxInner = c:CreateTexture(nil, "BORDER", nil, 2)
     c.boxInner:SetColorTexture(DISC[1], DISC[2], DISC[3], 1)
-    c.boxInner:SetSize(52, 52)
-    c.boxInner:SetPoint("CENTER", c.model)
+    c.boxInner:SetSize(Models.W, Models.H)
+    c.boxInner:SetPoint("CENTER", c.slot)
     local function Text(font)
         local fs = c:CreateFontString(nil, "OVERLAY", font)
         fs:SetJustifyH("CENTER")
@@ -454,10 +453,17 @@ local function DrawHead(c, p, v)
         c.ringInner:SetVertexColor(DISC[1], DISC[2], DISC[3])
     end
     if yPortrait then
+        -- In a head made tall for the models, a class icon sits in the middle.
         c.portrait:ClearAllPoints()
-        c.portrait:SetPoint("TOP", 0, yPortrait)
-        c.model:ClearAllPoints()
-        c.model:SetPoint("TOP", 0, yPortrait + 2)
+        c.portrait:SetPoint("TOP", 0, yPortrait - (v.tall and (Models.ROOM - 58) / 2 or 0))
+        c.slot:ClearAllPoints()
+        c.slot:SetPoint("TOP", 0, yPortrait - 2)
+    end
+    -- A model plays its emote for the run: the winner dances, the others
+    -- their award. The race has its own (Race.lua).
+    if c.modelFor then
+        c.model.runEmote = Models.RunEmote(p.rank, v.awards[p.name], #sum.players, v.live)
+        if not race.on then Models.Play(c.model, c.model.runEmote) end
     end
     PlaceText(c.name, yName)
     c.name:SetFontObject(paper and "ThatLuckyBastardReceiptInkBold" or "GameFontNormal")
@@ -698,6 +704,12 @@ local function DrawFooter(sum, insights, bottom, paper)
     content:SetHeight(bottom + 4)
 end
 
+-- Whether the run on show is still going.
+local function LiveRun()
+    local run = Breakdown.CurrentRun()
+    return run ~= nil and ns.InProgress(run)
+end
+
 local function RenderColumns(sum, awards, insights)
     local theme = Breakdown.theme
     -- A bigger group: columns for its top five, the bench for the others.
@@ -729,7 +741,9 @@ local function RenderColumns(sum, awards, insights)
     local y = -8
     local yRank, yPortrait, yName, yMarket, yVendor, yShare, yBar
     if paper then yRank = y; y = y - 18 end -- "*** 1ST ***"
-    if o.portrait ~= "none" then yPortrait = y; y = y - 58 end
+    -- 3D: a head tall enough for a whole body, when anyone has a model.
+    local tall = o.portrait == "3d" and Models.AnyFor(view.players)
+    if o.portrait ~= "none" then yPortrait = y; y = y - (tall and Models.ROOM or 58) end
     yName = y; y = y - 18
     yMarket = y; y = y - (paper and 24 or theme.flat and 20 or 18)
     if o.showVendor and o.valueMode ~= "vendor" then yVendor = y; y = y - 14 end
@@ -772,6 +786,7 @@ local function RenderColumns(sum, awards, insights)
         revealIndex = 0, -- award cards come up one after another: how many so far
         yRank = yRank, yPortrait = yPortrait, yName = yName, yMarket = yMarket, yVendor = yVendor,
         yShare = yShare, yBar = yBar, yAward = yAward, yStay = yStay, farmRun = farmRun,
+        tall = tall, awards = awards, live = LiveRun(),
     }
 
     for i, p in ipairs(view.players) do

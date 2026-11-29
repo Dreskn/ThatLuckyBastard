@@ -23,8 +23,8 @@ local db = ThatLuckyBastardDB
 db.options.ticker = false
 
 print("==== defaults ====")
-check(db.theme == "modern" and db.options.portrait == "2d" and db.options.sortPlayers == "podium",
-      "a new install starts in the Modern theme, with 2D portraits and players in podium order")
+check(db.theme == "modern" and db.options.portrait == "3d" and db.options.sortPlayers == "podium",
+      "a new install starts in the Modern theme, with 3D models and players in podium order")
 db.theme = "classic"
 Fire("ADDON_LOADED", "ThatLuckyBastard")
 check(db.theme == "classic", "a player who chose Classic keeps it")
