@@ -4,7 +4,7 @@
 # using it.
 
 # Lua
-_G assert date error getmetatable ipairs math next pairs pcall print rawget select setmetatable
+_G assert date error getmetatable ipairs math next pairs pcall print rawget rawset select setmetatable
 string table time tonumber tostring type
 
 # The game

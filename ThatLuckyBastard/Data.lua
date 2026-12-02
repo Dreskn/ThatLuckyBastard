@@ -73,8 +73,21 @@ local function Pickups(s)
         if e and Counted(e) then
             count = tonumber(count)
             ns.MarkPrice(s, e)
-            out[#out + 1] = { t = tonumber(t), name = name, e = e, count = count,
-                              value = ns.EntryMarket(e) / e.count * count }
+            local value = ns.EntryMarket(e) / e.count * count
+            -- A split item's worth goes to those who share it, as in the
+            -- totals; `looter` is who picked it up.
+            local sharers = {}
+            for _, other in ipairs(e.split or {}) do
+                if s.players[other] then sharers[#sharers + 1] = other end
+            end
+            if sharers[1] then
+                for _, other in ipairs(sharers) do
+                    out[#out + 1] = { t = tonumber(t), name = other, looter = name, e = e, count = count,
+                                      value = value / #sharers }
+                end
+            else
+                out[#out + 1] = { t = tonumber(t), name = name, looter = name, e = e, count = count, value = value }
+            end
         end
     end
     return out
@@ -87,8 +100,15 @@ ns.Pickups = Pickups -- for the awards
 -- fact from the game.
 function ns.PickupSource(s, pick)
     if pick.e.cat == "prof" then return "mats" end
-    for i, boss in ipairs(s.bosses or {}) do
-        if boss.t and pick.t >= boss.t and pick.t - boss.t <= BOSS_WINDOW then return "boss", i end
+    -- The latest boss killed before it: two bosses close together each
+    -- keep their own loot.
+    local bosses = s.bosses or {}
+    for i = #bosses, 1, -1 do
+        local boss = bosses[i]
+        if boss.t and pick.t >= boss.t then
+            if pick.t - boss.t <= BOSS_WINDOW then return "boss", i end
+            break
+        end
     end
     return "trash"
 end
@@ -121,9 +141,12 @@ function ns.Timeline(s)
     for _, boss in ipairs(s.bosses or {}) do
         if boss.t then bosses[#bosses + 1] = boss end -- early versions did not time them
     end
+    -- Pickups are timed by the clock on the wall: so is the chart, from
+    -- the start to the end, a farm's pauses and dungeons included.
+    local finish = s.endedAt or s.leftAt or s.asideAt or (s == ns.db.active and time()) or nil
     return {
         series = series,
-        duration = math.max(ns.RunDuration(s) or 0, last, 1),
+        duration = math.max(finish and s.startedAt and finish - s.startedAt or ns.RunDuration(s) or 0, last, 1),
         max = math.max(series[1].total, 1),
         bosses = bosses,
     }
@@ -254,7 +277,11 @@ function ns.Reprice(s)
     if ns.db.options.valueMode == "vendor" or not ns.HasPriceSource() then return end
     local out = { was = 0, now = 0 }
     local biggest = 0
+    local o = ns.db.options
     for _, p in pairs(s.players) do
+        if (p.money or 0) > 0 and (o.cats.coins ~= false or o.countHidden) then
+            out.was, out.now = out.was + p.money, out.now + p.money -- coins: the same today
+        end
         for _, e in pairs(p.items) do
             if Counted(e) and ns.CountedCopies(e) > 0 then
                 ns.MarkPrice(s, e)
@@ -432,6 +459,9 @@ function ns.CommitStats(s, sum)
         end
         local fair = ns.Fairness(sum)
         if fair then
+            -- How the dungeon stood before it, for its Numbers tab.
+            s.stats = s.stats or {}
+            s.stats.fairBefore = { sum = rec.fairSum or 0, runs = rec.fairRuns or 0 }
             rec.fairRuns = (rec.fairRuns or 0) + 1
             rec.fairSum = (rec.fairSum or 0) + fair
         end
@@ -528,6 +558,53 @@ function ns.FarmKey(s)
     return s.zone or s.name or "?"
 end
 
+-- A farm's time farming (seconds): its clock less the dungeons taken in.
+-- Per hour is worked out on it, as the zone's figures are. Any other run:
+-- its time.
+function ns.FarmTime(s)
+    local t = ns.RunDuration(s)
+    if not t then return end
+    for _, d in ipairs(s.dungeons or {}) do t = t - (d.t or 0) end
+    return math.max(t, 0)
+end
+
+-- Farms from before 0.9.0 are kept under their zone's name, newer ones
+-- under its map ID: a zone's figures under its name join the ID's.
+local function Adopt(farms, id, name)
+    local old = type(id) == "number" and name and farms[name]
+    if type(old) ~= "table" then return end
+    farms[name] = nil
+    local rec = farms[id]
+    if not rec then
+        farms[id] = old
+        return
+    end
+    rec.farms = (rec.farms or 0) + (old.farms or 0)
+    rec.time = (rec.time or 0) + (old.time or 0)
+    rec.mine = (rec.mine or 0) + (old.mine or 0)
+    if old.best and (not rec.best or old.best > rec.best) then rec.best = old.best end
+    rec.items = rec.items or {}
+    for key, it in pairs(old.items or {}) do
+        local mine = rec.items[key]
+        if mine then
+            mine.c, mine.v = (mine.c or 0) + (it.c or 0), (mine.v or 0) + (it.v or 0)
+        else
+            rec.items[key] = it
+        end
+    end
+end
+
+-- Once at login: zones counted both ways (0.9.0 and 0.9.1) become one.
+function ns.AdoptOldFarms()
+    local farms = ns.db.farms
+    if not farms then return end
+    local ids = {}
+    for id, rec in pairs(farms) do
+        if type(id) == "number" and rec.name then ids[#ids + 1] = { id = id, name = rec.name } end
+    end
+    for _, z in ipairs(ids) do Adopt(farms, z.id, z.name) end
+end
+
 -- Your loot in a summarized run (copper).
 local function MineIn(s, sum)
     for _, p in ipairs(sum.players) do
@@ -542,6 +619,7 @@ function ns.CommitFarm(s, sum)
     local db = ns.db
     db.farms = db.farms or {}
     local key = ns.FarmKey(s)
+    Adopt(db.farms, s.zone, s.name)
     local rec = db.farms[key]
     if not rec then
         rec = { farms = 0, time = 0, mine = 0, items = {} }
@@ -553,9 +631,7 @@ function ns.CommitFarm(s, sum)
     -- the farm (ns.AnswerAside) are left out, their gold and their time.
     local mine, p = MineIn(s, sum)
     mine = mine - (p and p.dungeon or 0)
-    local duration = ns.RunDuration(s) or 0
-    for _, d in ipairs(s.dungeons or {}) do duration = duration - (d.t or 0) end
-    duration = math.max(duration, 0)
+    local duration = ns.FarmTime(s) or 0
     rec.name = s.name or rec.name
     rec.farms = rec.farms + 1
     rec.time = rec.time + duration
@@ -593,7 +669,8 @@ end
 function ns.FarmZone(s)
     local before = s.stats and s.stats.zone
     if not before then
-        local rec = ns.db.farms and ns.db.farms[ns.FarmKey(s)]
+        local farms = ns.db.farms
+        local rec = farms and (farms[ns.FarmKey(s)] or (s.zone and type(farms[s.name]) == "table" and farms[s.name]))
         if not rec or s.farmCounted then return end
         before = rec
     end
@@ -608,6 +685,26 @@ function ns.FarmTopItem(rec)
         if not top or it.v > top.v then top = it end
     end
     return top
+end
+
+-- Drops kept in the saved file, trimmed at login: a junk or common item
+-- seen in one run, a month ago or more, says little and would make up
+-- most of the file in time (an uncommon or better one is kept for its
+-- tooltip; one seen twice is kept). And the last looter of an item is
+-- forgotten with the player (`forgotten`: their names, as a set).
+local DROP_STALE = 30 * 86400
+function ns.TrimDrops(forgotten)
+    local cutoff = time() - DROP_STALE
+    for _, drops in pairs(ns.db.drops or {}) do
+        for key, d in pairs(drops) do
+            if (d.n or 0) <= 1 and (d.q or 0) <= 1 and (d.at or 0) < cutoff then
+                drops[key] = nil
+            elseif d.by and ((forgotten and forgotten[d.by])
+                    or (not ns.db.people[d.by] and (d.at or 0) < time() - 90 * 86400)) then
+                d.by = nil -- forgotten now, or before
+            end
+        end
+    end
 end
 
 -- For the item tooltip: in how many of your runs an item was seen, over
@@ -633,6 +730,9 @@ local function Csv(...)
     local fields = { ... }
     for i = 1, select("#", ...) do
         local text = tostring(fields[i] == nil and "" or fields[i])
+        -- Text a spreadsheet would take for a formula (a name from a shared
+        -- code, say) starts with an apostrophe, so it stays text.
+        if type(fields[i]) == "string" and text:find("^[=+%-@\t\r]") then text = "'" .. text end
         if text:find('[,"\n]') then text = '"' .. text:gsub('"', '""') .. '"' end
         fields[i] = text
     end
@@ -680,6 +780,13 @@ function ns.ExportRun(s)
             lines[#lines + 1] = Csv(RunDate(s), s.name, p.name, p.class, p.role, "Coins", "", "", "",
                                     Gold(p.money), Gold(p.money), "coins", 0, 0)
         end
+        -- A farm's dungeons, your share of each: in the totals, so here.
+        local vendorMode = ns.db.options.valueMode == "vendor"
+        for _, d in ipairs(p.dungeons or {}) do
+            local value = vendorMode and (d.v or 0) or (d.m or 0)
+            lines[#lines + 1] = Csv(RunDate(s), s.name, p.name, p.class, p.role, d.name or "Dungeon", "", "", "",
+                                    Gold(value), Gold(d.v), "dungeon", 0, 0)
+        end
     end
     return table.concat(lines, "\n")
 end
@@ -693,7 +800,7 @@ function ns.ExportAll()
         local sum = ns.Summarize(s)
         local awards = ns.RunAwards(s, sum)
         local duration = ns.RunDuration(s)
-        local fair = ns.Fairness(sum)
+        local fair = not s.manual and ns.Fairness(sum) or nil -- a farm has no fairness
         for _, p in ipairs(sum.players) do
             lines[#lines + 1] = Csv(RunDate(s), s.name, duration and math.floor(duration / 60 + 0.5), #sum.players,
                                     fair, p.name, p.class, p.role, p.count, Gold(p.market),

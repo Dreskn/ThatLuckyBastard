@@ -136,7 +136,7 @@ local function PaintArrow(b, label, paper, back, under)
         b.arrow:SetDesaturated(true)
         b.arrow:SetVertexColor(INK[1], INK[2], INK[3])
         b.text:SetFontObject("ThatLuckyBastardReceiptKey")
-        label, under = label:upper(), under and under:upper()
+        label, under = ns.Upper(label), under and ns.Upper(under)
     elseif theme.flat then
         b.bg:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.14)
         b.hl:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.18)

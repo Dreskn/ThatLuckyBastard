@@ -7,7 +7,7 @@ local RESUME_WINDOW = 1200 -- a run can be continued for 20 minutes after leavin
 local ARRIVAL_GRACE = 10   -- seconds during which repeated arrival events count as one
 local ROLL_MATCH_WINDOW = 5 -- a roll win and its loot line arrive within this many seconds, in either order
 local CAPTURE_MAX = 600    -- lines kept by /tlb capture
-local LOG_MAX = 3000       -- pickups kept per run for the timeline
+local LOG_MAX = 10000      -- pickups kept per run for the timeline (MAX_PICKUPS in Code)
 local TICKER_RETRY = 1.5   -- seconds before a notice retries an item whose value was not known yet
 local FORGET_AFTER = 90 * 24 * 3600 -- people met once are forgotten after this long
 local LATE_JOIN = 120      -- seconds: who joins this close to a run's end and does nothing was not part of it
@@ -38,8 +38,50 @@ ns.MARK = ("|T%s:0|t"):format(ns.LOGO) -- the mark alone, for a line in a toolti
 -- The title of every window: the mark, the name (its middle word in the
 -- accent colour), then what the window shows.
 function ns.Title(sub)
-    local text = ("|T%s:16:16:0:0|t |cffffffffThat|r %sLucky|r |cffffffffBastard|r"):format(ns.LOGO, ns.ACCENT_HEX)
+    local hex = ns.ACCENT_HEX
+    local red = ns.db and ns.ThemeName and ns.ThemeName() == "receipt" and ns.RECEIPT_ACCENT -- the Receipt's red ink
+    if red then hex = ("|cff%02x%02x%02x"):format(red[1] * 255 + 0.5, red[2] * 255 + 0.5, red[3] * 255 + 0.5) end
+    local text = ("|T%s:16:16:0:0|t |cffffffffThat|r %sLucky|r |cffffffffBastard|r"):format(ns.LOGO, hex)
     if sub and sub ~= "" then text = text .. "  |cff707070/|r  " .. sub end
+    return text
+end
+
+-- Text in capitals, letters beyond ASCII too: names come in any alphabet
+-- ("José" is "JOSÉ", not "JOSé"). string.upper knows plain letters only;
+-- this adds Latin-1 and Latin Extended-A, Greek and Cyrillic, as UTF-8.
+local function Utf8(cp) return string.char(192 + math.floor(cp / 64), 128 + cp % 64) end
+function ns.Upper(text)
+    -- Plain letters by their codes: under some locales string.upper would
+    -- change bytes beyond ASCII too, and cut letters in two.
+    text = tostring(text or ""):gsub("[a-z]+", string.upper)
+    text = text:gsub("\195([\160-\191])", function(c) -- à .. þ, and ÿ
+        local b = c:byte()
+        if b == 183 then return nil end      -- ÷ is no letter
+        if b == 191 then return "\197\184" end -- ÿ: Ÿ
+        return "\195" .. string.char(b - 32)
+    end)
+    text = text:gsub("([\196\197])([\128-\191])", function(lead, c) -- U+0100 .. U+017F
+        local cp = (lead:byte() - 192) * 64 + c:byte() - 128
+        if cp == 0x131 then return "I" end -- dotless i
+        local lower
+        if cp <= 0x137 or (cp >= 0x14A and cp <= 0x177) then
+            lower = cp % 2 == 1
+        elseif (cp >= 0x139 and cp <= 0x148) or (cp >= 0x179 and cp <= 0x17E) then
+            lower = cp % 2 == 0
+        end
+        if lower then return Utf8(cp - 1) end
+    end)
+    text = text:gsub("\206([\177-\191])", function(c) return "\206" .. string.char(c:byte() - 32) end) -- α .. ο
+    text = text:gsub("\207([\128-\137])", function(c) -- π .. ω (ς is Σ)
+        local b = c:byte()
+        return "\206" .. string.char(b == 130 and 163 or b + 32)
+    end)
+    text = text:gsub("\208([\176-\191])", function(c) return "\208" .. string.char(c:byte() - 32) end) -- а .. п
+    text = text:gsub("\209([\128-\159])", function(c) -- р .. я, ѐ .. џ
+        local b = c:byte()
+        if b < 144 then return "\208" .. string.char(b + 32) end
+        return "\208" .. string.char(b - 16)
+    end)
     return text
 end
 
@@ -684,9 +726,14 @@ local function UpdateRoster()
     ns.Refresh()
 end
 
+-- Anything picked up: items, coins, or a dungeon taken into a farm that
+-- brought something.
 local function HasLoot(s)
     for _, p in pairs(s.players) do
         if next(p.items) or (p.money or 0) > 0 then return true end
+    end
+    for _, d in ipairs(s.dungeons or {}) do
+        if (d.m or 0) > 0 or (d.v or 0) > 0 then return true end
     end
     return false
 end
@@ -697,11 +744,11 @@ end
 function ns.TrimHistory()
     local unpinned = 0
     for _, s in ipairs(db.history) do
-        if not s.pinned then unpinned = unpinned + 1 end
+        if not ns.RunField(s, "pinned") then unpinned = unpinned + 1 end -- read without unpacking it
     end
     for i = #db.history, 1, -1 do
         if unpinned <= db.options.maxHistory then break end
-        if not db.history[i].pinned then
+        if not ns.RunField(db.history[i], "pinned") then
             table.remove(db.history, i)
             unpinned = unpinned - 1
         end
@@ -734,7 +781,7 @@ end
 -- however short it was.
 local function DropLateJoiners(s)
     if s.manual then return end
-    local from = math.max((s.endedAt or time()) - (s.startedAt or 0) - LATE_JOIN, LATE_JOIN)
+    local from = math.max((s.endedAt or s.leftAt or time()) - (s.startedAt or 0) - LATE_JOIN, LATE_JOIN)
     local logged = {}
     for _, name in ipairs(s.names or {}) do logged[name] = true end -- in the pickup or roll log
     for name, p in pairs(s.players) do
@@ -789,6 +836,14 @@ local function FinalizeSession(s, ordered)
     end
 end
 
+-- The run whose end is still to be revealed (ns.fresh), kept in the
+-- saved file by its start (db.freshAt) so that a reload or logout does
+-- not lose it.
+function ns.SetFresh(s)
+    ns.fresh = s
+    db.freshAt = s and s.startedAt or nil
+end
+
 local function NewSession(name, instanceID, manual, solo)
     FinalizeSession()
     db.active = {
@@ -802,9 +857,9 @@ local function NewSession(name, instanceID, manual, solo)
         lastSeen = time(),  -- last loot, or logout
         players = {},
     }
-    ns.fresh = nil -- a run that ended unseen is old news now (see ShowRunEnd)
+    ns.SetFresh(nil) -- a run that ended unseen is old news now (see ShowRunEnd)
     UpdateRoster()
-    if ns.MeterAuto then ns.MeterAuto("start") end
+    if ns.MeterAuto and not manual then ns.MeterAuto("start") end -- dungeons only: a farm has its strip
 end
 
 local function CoinText(copper)
@@ -832,8 +887,10 @@ end
 -- Asked when you arrive in the dungeon of the current run without having
 -- died out of it: it may be the same run, or a new one after a reset or
 -- a requeue. Until answered (or if the answer is No, or the prompt times
--- out) the current run simply continues.
-local promptSession, promptLeftAt, promptSummarized
+-- out) the current run simply continues. Yes: what was recorded since
+-- the arrival (promptAt) goes to the new run (see MoveSince).
+local promptSession, promptLeftAt, promptSummarized, promptAt, promptMoney
+local MoveSince -- defined with the rolls, below
 StaticPopupDialogs["THATLUCKYBASTARD_NEW_RUN"] = {
     text = ns.NAME .. "\n\nIs this a new run of %s?\n\n|cff909090No keeps adding to the previous run.|r",
     button1 = YES,
@@ -845,8 +902,13 @@ StaticPopupDialogs["THATLUCKYBASTARD_NEW_RUN"] = {
             -- The old run ended when it was left (or, after a requeue, when
             -- we arrived again), not when the question was answered.
             s.leftAt, s.summarized = promptLeftAt or s.enteredAt, promptSummarized
+            local at = math.max(promptAt or time(), s.startedAt or 0)
             local name, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+            local moving = MoveSince(s, at, promptMoney)
             NewSession(name, instanceID)
+            local new = db.active
+            new.startedAt, new.enteredAt = math.min(at, new.startedAt), math.min(at, new.enteredAt)
+            moving(new)
             ns.Refresh()
         end
     end,
@@ -860,6 +922,8 @@ StaticPopupDialogs["THATLUCKYBASTARD_NEW_RUN"] = {
 -- been left.
 local function AskNewRun(s, leftAt, summarized)
     promptSession, promptLeftAt, promptSummarized = s, leftAt, summarized
+    promptAt, promptMoney = time(), {}
+    for name, p in pairs(s.players) do promptMoney[name] = p.money end
     StaticPopup_Show("THATLUCKYBASTARD_NEW_RUN", s.name or "this dungeon")
 end
 
@@ -879,7 +943,7 @@ local function Continue(s)
         s.enteredAt = time()
     end
     s.leftAt, s.leftDead = nil, nil
-    if ns.fresh == s then ns.fresh = nil end -- back inside: its end is still to come
+    if ns.fresh == s then ns.SetFresh(nil) end -- back inside: its end is still to come
     UpdateRoster()
     if back and ns.MeterAuto then ns.MeterAuto("start") end -- going back in is the run starting again
 end
@@ -890,8 +954,7 @@ end
 -- if the window is open on it). A run left again after coming back opens
 -- the window again, but the notice only the first time.
 local function ShowRunEnd(s)
-    ns.fresh = not s.manual and s or nil -- a farm has no reveal (/tlb race still plays one)
-    if ns.MeterAuto then ns.MeterAuto("leave") end
+    ns.SetFresh(not s.manual and s or nil) -- a farm has no reveal (/tlb race still plays one)
     if db.options.popupLeave then ns.ShowWindow(not s.manual, s) else ns.Refresh() end
     if ns.BetResult then ns.BetResult(s) end
     if not s.streakShown then
@@ -927,7 +990,8 @@ end
 local function EndFarmQuietly(s, at)
     EndFarm(s, at)
     s.summarized = true
-    FinalizeSession()
+    FinalizeSession(s)
+    ns.Refresh() -- the strip, drawn at login, still shows it going
 end
 
 -- Going into a dungeon sets a farm aside (db.farmAside) while the
@@ -953,6 +1017,7 @@ local function EndAside()
     db.farmAside = nil
     s.leftAt, s.asideAt, s.asked, s.summarized = s.asideAt, nil, nil, true
     FinalizeSession(s, true)
+    ns.Refresh()
     return s
 end
 
@@ -976,12 +1041,25 @@ local function InTracked()
     return inInstance and (instanceType == "party" or (instanceType == "raid" and db.options.trackRaids)) or false
 end
 
+-- Inside a dungeon or a raid, tracked or not: no place for a farm. A
+-- farm going on is set aside there, and none starts.
+local function InDungeon()
+    local inInstance, instanceType = IsInInstance()
+    return inInstance and (instanceType == "party" or instanceType == "raid") or false
+end
+
+-- Why a farm cannot start here, or nil when it can.
+function ns.FarmBlocked()
+    if not InDungeon() then return end
+    return InTracked() and "Inside a dungeon, its run is recorded already." or "Inside a raid: farms start outside."
+end
+
 -- The farm set aside, when its question is up: you are out of the
 -- dungeon, and alive (left dead, it waits until you are; see Revived).
 -- Also returns the dungeon runs it would take in.
 function ns.AsideAsk()
     local s = db.farmAside
-    if not s or InTracked() then return end
+    if not s or InDungeon() then return end
     local run = db.active
     if run and not run.manual and (not run.leftAt or run.leftDead) then return end
     return s, DungeonsSince(s)
@@ -1031,20 +1109,28 @@ local function FollowZone(isLogin, entered)
         FinalizeSession()
         s = nil
     end
-    -- A run recorded on another character of the account is over.
-    if s and s.owner and s.owner ~= PLAYER_NAME then CloseStale() end
+    -- A run recorded on another character of the account is over (a farm
+    -- with its pause and everyone's time in the group ended there too).
+    if s and s.owner and s.owner ~= PLAYER_NAME then
+        if s.manual then
+            EndFarmQuietly(s, s.lastSeen)
+            s = nil
+        else
+            CloseStale()
+        end
+    end
     local tracked = InTracked()
     if s and s.manual then
         if isLogin then
             EndFarmQuietly(s, s.lastSeen) -- logged out: it ended there
-        elseif tracked then
-            SetAside(s)
+        elseif InDungeon() then
+            SetAside(s) -- a raid too, recorded or not: its loot is not the zone's
         else
             return
         end
         s = nil
     end
-    if tracked and db.farmAside then db.farmAside.asked = nil end -- back in: asked again on the way out
+    if InDungeon() and db.farmAside then db.farmAside.asked = nil end -- back in: asked again on the way out
 
     if tracked then
         local name, _, _, _, _, _, _, instanceID = GetInstanceInfo()
@@ -1074,6 +1160,14 @@ local function FollowZone(isLogin, entered)
             -- seen, not now.
             s.leftAt, s.summarized = s.lastSeen, true
             NewSession(name, instanceID)
+        elseif entered and not db.options.askNewRun and time() - (s.enteredAt or 0) >= ARRIVAL_GRACE then
+            -- A loading screen inside, with "New run" chosen: a requeue into
+            -- the same dungeon, so going back in. The old run ended here.
+            s.leftAt = time()
+            local ended = not UnitIsDeadOrGhost("player") and HasLoot(s) and s or nil
+            if ended then DropLateJoiners(s) end
+            NewSession(name, instanceID)
+            if ended then ShowRunEnd(ended) end
         else
             -- Never left: a reload, a relog, or moving around inside. A
             -- loading screen here means a requeue into the same dungeon.
@@ -1091,6 +1185,8 @@ local function FollowZone(isLogin, entered)
         else
             s.leftAt = time()
             s.leftDead = UnitIsDeadOrGhost("player") or nil
+            DropLateJoiners(s) -- out of the run from now on, not only once it is filed
+            if ns.MeterAuto then ns.MeterAuto("leave") end
             if not s.leftDead and HasLoot(s) then -- nothing to show for a step in and out
                 PrintSummary(s)
                 ShowRunEnd(s)
@@ -1112,12 +1208,13 @@ end
 -- counted under that zone's map ID (s.zone).
 ----------------------------------------------------------------------
 
--- Starts a farm. Returns false and why when it cannot: inside a dungeon,
--- whose run is recorded already.
+-- Starts a farm. Returns false and why when it cannot: inside a dungeon
+-- (whose run is recorded already) or a raid.
 function ns.StartFarm()
     local s = db.active
     if s and s.manual then return true end
-    if InTracked() then return false, "Inside a dungeon, its run is recorded already." end
+    local blocked = ns.FarmBlocked()
+    if blocked then return false, blocked end
     EndAside() -- a farm set aside, not taken up again, ended at the door
     NewSession(GetRealZoneText() or "Farm", nil, true, (db.farmStrip or {}).solo)
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -1200,6 +1297,7 @@ function ns.AnswerAside(yes)
     end
     if not ns.AsideAsk() then return end -- still inside: nothing to add yet
     local lines = s.dungeons or {}
+    local inside = 0
     for _, run in ipairs(DungeonsSince(s)) do
         local mine
         for _, p in ipairs(ns.Summarize(run).players) do
@@ -1207,8 +1305,13 @@ function ns.AnswerAside(yes)
         end
         lines[#lines + 1] = { name = run.name or "Dungeon", v = Round(mine and mine.vendor), m = Round(mine and mine.market),
                               t = Round(ns.RunDuration(run)) }
+        inside = inside + lines[#lines].t
     end
     s.dungeons = lines[1] and lines or nil
+    -- The farm's clock counts the dungeons' time; the rest of the time
+    -- away (on the way, in town, a queue, a dungeon with nothing kept,
+    -- the wait for this answer) is a pause.
+    s.pausedFor = (s.pausedFor or 0) + math.max(time() - (s.asideAt or time()) - inside, 0)
     local left = db.active
     if left and not left.manual then FinalizeSession() end
     db.farmAside = nil
@@ -1247,7 +1350,9 @@ end
 ns.NOTE_MAX = 80
 function ns.SetRunNote(s, text)
     if not s or s.example then return false end
-    text = tostring(text or ""):gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    -- Control characters by their codes: under some locales %c and %s
+    -- take letters beyond ASCII for them, and would cut "déjà" in two.
+    text = tostring(text or ""):gsub("[%z\1-\31\127|]", ""):gsub("^ +", ""):gsub(" +$", "")
     if #text > ns.NOTE_MAX * 3 then text = text:sub(1, ns.NOTE_MAX * 3):gsub("[\128-\255]+$", "") end
     s.note = text ~= "" and text or nil
     ns.Rerender()
@@ -1275,6 +1380,8 @@ local function AnnounceLoot(s, name, e, count)
     if not db.options.ticker or not ns.Toast then return end
     local function show()
         if not e.resolved or e.count <= 0 then return end
+        local o = db.options
+        if o.cats[e.cat] == false and not o.countHidden then return end -- a hidden category counts for nothing
         MarkPrice(s, e)
         local value = ns.EntryMarket(e) / e.count * count
         if value >= db.options.tickerMin then
@@ -1298,7 +1405,12 @@ local function FarmPickup(s, name, e, count)
         local counted = (o.cats[e.cat] ~= false or o.countHidden) and value or 0
         ns.FarmLoot(name, e, count, value, counted)
     end
-    if e.resolved then show() else C_Timer.After(TICKER_RETRY, show) end
+    if e.resolved then
+        show()
+    else
+        if ns.FarmWaiting then ns.FarmWaiting(name, e, count) end -- out of the totals until its line is out
+        C_Timer.After(TICKER_RETRY, show)
+    end
 end
 
 -- Players are named by a small number in the run's two logs (pickups
@@ -1570,8 +1682,13 @@ local function HandleRoll(text)
     if not Tracking(s) then return end
     local kind, method, name, key, roll, rollID = ParseRoll(text)
     if not kind then return end
-    if ns.BetClose then ns.BetClose(s) end -- the first roll closes the calls
     local rk = rollID and ("#" .. rollID) or key
+    if s.solo and kind ~= "allpass" and name ~= ns.Me(s) then
+        -- A solo farm records you alone: nobody else's choices or numbers.
+        if kind == "won" and s.rolls then s.rolls[rk] = nil end -- theirs: the roll is over
+        return
+    end
+    if ns.BetClose then ns.BetClose(s) end -- the first roll closes the calls
     if kind == "allpass" then -- nobody wanted it: the roll is over
         if s.rolls then s.rolls[rk] = nil end
         return
@@ -1597,6 +1714,146 @@ local function HandleRoll(text)
             if kind == "pass" then
                 local st = RollStats(s, name)
                 st.passes = st.passes + 1
+            end
+        end
+    end
+end
+
+-- Yes to "new run?": what was recorded in run `s` since `at` (the
+-- arrival) is taken out of it: the pickups in its log, the coins each
+-- player has over what they had then (`money`, by name), the bosses and
+-- the rolls won. Returns a function that puts it all into the new run.
+function MoveSince(s, at, money)
+    local offset = at - (s.startedAt or at)
+    local picks, coins, bosses, rolls = {}, {}, {}, {}
+    local byId = {}
+    for name, p in pairs(s.players) do
+        for key, e in pairs(p.items) do
+            if e.id then byId[e.id] = { name = name, key = key, e = e } end
+        end
+    end
+    if s.log then
+        local keep = {}
+        for _, text in ipairs(s.log) do
+            local t, _, id, count = text:match("^(%d+):(%d+):(%d+):(%d+)$")
+            local ref = id and byId[tonumber(id)]
+            t, count = tonumber(t), tonumber(count)
+            if ref and t >= offset then
+                local e = ref.e
+                picks[#picks + 1] = { t = t - offset, name = ref.name, from = e, count = count }
+                e.count = e.count - count
+                if e.count <= 0 then
+                    s.players[ref.name].items[ref.key] = nil
+                else
+                    -- Marks on copies that went go with them.
+                    local over = (e.need or 0) + (e.greed or 0) - e.count
+                    local g = math.min(e.greed or 0, math.max(over, 0))
+                    e.greed = (e.greed or 0) - g > 0 and e.greed - g or nil
+                    over = over - g
+                    if over > 0 then e.need = e.need - over > 0 and e.need - over or nil end
+                    if type(e.ignored) == "number" then ns.SetIgnored(e, math.min(e.ignored, e.count)) end
+                end
+            else
+                keep[#keep + 1] = text
+            end
+        end
+        s.log = keep
+    end
+    for name, p in pairs(s.players) do
+        local extra = (p.money or 0) - ((money and money[name]) or 0)
+        if extra > 0 then
+            coins[name] = extra
+            p.money = p.money - extra > 0 and p.money - extra or nil
+        end
+    end
+    if s.bosses then
+        local keep = {}
+        for _, b in ipairs(s.bosses) do
+            if b.t and b.t >= offset then
+                bosses[#bosses + 1] = { t = b.t - offset, name = b.name }
+                s.kills = math.max((s.kills or 1) - 1, 0)
+            else
+                keep[#keep + 1] = b
+            end
+        end
+        s.bosses = keep
+    end
+    if s.rollLog and s.names then
+        local keep = {}
+        for _, rec in ipairs(s.rollLog) do
+            if (rec.t or 0) >= offset then
+                local parts = {}
+                for who, code, num in (rec.r or ""):gmatch("(%d+)(%a)(%d*)") do
+                    local name = s.names[tonumber(who)]
+                    num = tonumber(num)
+                    if name then
+                        parts[#parts + 1] = { name = name, code = code, num = num }
+                        local st = s.rollStats and s.rollStats[name]
+                        if st and num then st.sum, st.n = st.sum - num, math.max(st.n - 1, 0) end
+                    end
+                end
+                rolls[#rolls + 1] = { k = rec.k, t = rec.t - offset, w = s.names[rec.w], m = rec.m, parts = parts }
+            else
+                keep[#keep + 1] = rec
+            end
+        end
+        s.rollLog = keep
+    end
+    local who = {}
+    for name, p in pairs(s.players) do who[name] = { class = p.class, role = p.role } end
+
+    return function(new)
+        local function Player(name)
+            local p = AddPlayer(new, name, who[name] and who[name].class)
+            p.role = p.role or (who[name] and who[name].role)
+            return p
+        end
+        for _, pick in ipairs(picks) do
+            local from = pick.from
+            local p = Player(pick.name)
+            local key = EntryKey(from.link)
+            local e = p.items[key]
+            if not e then
+                e = { link = from.link, count = 0, vendor = from.vendor, ah = from.ah, cat = from.cat,
+                      quality = from.quality, resolved = from.resolved }
+                p.items[key] = e
+                if not e.resolved then ResolveItem(e) end
+            end
+            if not e.id then
+                new.nextId = (new.nextId or 0) + 1
+                e.id = new.nextId
+            end
+            if e.ignored == true then e.ignored = e.count end
+            e.count = e.count + pick.count
+            if ns.EnchantingMaterial(from.link) then ns.SetIgnored(e, ns.IgnoredCopies(e) + pick.count) end
+            e.lastAt = (new.startedAt or 0) + pick.t
+            new.log = new.log or {}
+            new.log[#new.log + 1] = ("%d:%d:%d:%d"):format(pick.t, NameIndex(new, pick.name), e.id, pick.count)
+        end
+        for name, copper in pairs(coins) do
+            local p = Player(name)
+            p.money = (p.money or 0) + copper
+        end
+        for _, b in ipairs(bosses) do
+            new.bosses = new.bosses or {}
+            new.bosses[#new.bosses + 1] = b
+            new.kills = (new.kills or 0) + 1
+        end
+        for _, r in ipairs(rolls) do
+            if r.w then
+                local out = {}
+                for _, part in ipairs(r.parts) do
+                    out[#out + 1] = NameIndex(new, part.name) .. part.code .. (part.num or "")
+                    if part.num then
+                        local st = RollStats(new, part.name)
+                        st.sum, st.n = st.sum + part.num, st.n + 1
+                        if not st.high or part.num > st.high then st.high = part.num end
+                        if not st.low or part.num < st.low then st.low = part.num end
+                    end
+                end
+                new.rollLog = new.rollLog or {}
+                new.rollLog[#new.rollLog + 1] = { k = r.k, t = r.t, w = NameIndex(new, r.w), m = r.m,
+                                                  r = table.concat(out, ",") }
             end
         end
     end
@@ -1753,8 +2010,10 @@ function ns.Summarize(s, needOnly)
                      -- the coins counted in vendor and market (also in cats.coins
                      -- when that category is shown, as a group with no items)
                      money = 0,
-                     -- for the awards: value won on Need / Greed rolls, and the best single item
-                     needValue = 0, greedValue = 0, bestValue = 0,
+                     -- for the awards: value won on Need / Greed rolls, the best
+                     -- single item held (bestValue: their share of it) and looted
+                     -- (bestItem: the whole of it, shared or not)
+                     needValue = 0, greedValue = 0, bestValue = 0, bestItem = 0,
                      -- also for the awards: rolls won, and the best item quality
                      needWins = 0, greedWins = 0, bestQuality = 0,
                      -- every shown item in one group, for the ungrouped layout
@@ -1772,16 +2031,26 @@ function ns.Summarize(s, needOnly)
     -- stand-in), `part` their share of it, `own` true for its looter.
     local function Hold(ps, real, e, part, own)
         local counted = CountedCopies(real)
-        if real.count > 0 and o.cats[real.cat] ~= false then
+        ps.any = true -- something picked up, or a share of it, whatever counts
+        if real.count > 0 and (o.cats[real.cat] ~= false or o.countHidden) then
             -- Worth of one counted copy: ignored ones are worth nothing.
-            local unit = counted > 0 and EntryMarket(real) / counted * part or 0
-            ps.needValue = ps.needValue + unit * (real.need or 0)
-            ps.greedValue = ps.greedValue + unit * (real.greed or 0)
+            local full = counted > 0 and EntryMarket(real) / counted or 0
+            local unit = full * part
             if unit > ps.bestValue then ps.bestValue, ps.bestLink = unit, real.link end
             if own then
+                -- What was won on a roll is the winner's: their share of
+                -- it, for the counted copies only (the Need ones first). A
+                -- share given to someone else was no roll of theirs.
+                local need = math.min(real.need or 0, counted)
+                local greed = math.min(real.greed or 0, counted - need)
+                ps.needValue = ps.needValue + unit * need
+                ps.greedValue = ps.greedValue + unit * greed
                 ps.needWins = ps.needWins + (real.need or 0)
                 ps.greedWins = ps.greedWins + (real.greed or 0)
                 if counted > 0 then ps.bestQuality = math.max(ps.bestQuality, Quality(real)) end
+                -- The biggest single item, whole: a split or a gift does
+                -- not make the item smaller (the records, Jackpot).
+                if full > ps.bestItem then ps.bestItem, ps.bestItemLink = full, real.link end
             end
         end
         local count = own and CountedCopies(e) or 0 -- copies picked up, the ignored ones left out
@@ -1871,11 +2140,16 @@ function ns.Summarize(s, needOnly)
         out.money = out.money + ps.money
     end
     -- Rank by value first (1 = most loot); "value" and "podium" keep this order.
+    -- `place` is what the window says: players with the same loot share one.
     table.sort(out.players, function(a, b)
         if a.market ~= b.market then return a.market > b.market end
         return a.name < b.name
     end)
-    for i, p in ipairs(out.players) do p.rank = i end
+    for i, p in ipairs(out.players) do
+        p.rank = i
+        local before = out.players[i - 1]
+        p.place = (before and before.market == p.market) and before.place or i
+    end
 
     local mode = o.sortPlayers
     if mode == "name" then
@@ -2077,13 +2351,14 @@ local AWARDS = {
       end },
     { key = "jackpot", title = "Jackpot", icon = "INV_Misc_Gem_Diamond_02",
       how = "Got the most valuable single item, worth 1g or more.",
+      -- The item as looted, whole, if it was split or given after.
       fit = function(p, _, g)
-          if p.bestValue < g.best or p.bestValue < JACKPOT_MIN then return end
-          return Fit(p.bestValue / g.total, 0, 0.3)
+          if p.bestItem < g.best or p.bestItem < JACKPOT_MIN then return end
+          return Fit(p.bestItem / g.total, 0, 0.3)
       end,
       detail = function(p, _, g)
-          return { text = Nth(Standing(g.board.best, p.bestValue), "single item of the run", "Best"),
-                   link = p.bestLink, amount = p.bestValue }
+          return { text = Nth(Standing(g.board.best, p.bestItem), "single item of the run", "Best"),
+                   link = p.bestItemLink, amount = p.bestItem }
       end },
     { key = "lionshare", title = "Lion's Share", icon = "Ability_Druid_CatForm", minPlayers = 3,
       how = "Topped the loot, far above an equal share: 36% or more in a group of five.",
@@ -2261,7 +2536,7 @@ local AWARDS = {
     -- rolls is normal.
     { key = "afk", title = "AFK", icon = "Spell_Nature_Sleep",
       how = "Picked up nothing and rolled on nothing.",
-      fit = function(p, x) return p.count == 0 and x.rolls == 0 and x.entered == 0 and 1.1 or nil end,
+      fit = function(p, x) return not p.any and x.rolls == 0 and x.entered == 0 and 1.1 or nil end,
       detail = function() return { text = "Nothing picked up, nothing rolled on" } end },
     { key = "hunterloot", title = "Hunter Loot", icon = "INV_Weapon_Bow_07",
       how = "A hunter who won on Need. Everything is hunter loot.",
@@ -2349,8 +2624,9 @@ local AWARDS = {
       detail = function(p) return { text = ("Won %d rolls"):format(p.needWins + p.greedWins) } end },
     { key = "busy", title = "Busy Hands", icon = "INV_Gauntlets_04", group = "consolation",
       how = "Entered 3 rolls or more.",
-      fit = function(_, x, g) return x.rolls >= 3 and Ranked(x.rolls, g.most.rolls) or nil end,
-      detail = function(_, x) return { text = ("Entered %d rolls"):format(x.rolls) } end },
+      -- Need or Greed, with a number or not (a Greed against a Need has none).
+      fit = function(_, x, g) return x.busy >= 3 and Ranked(x.busy, g.most.busy) or nil end,
+      detail = function(_, x) return { text = ("Entered %d rolls"):format(x.busy) } end },
     { key = "second", title = "Always Second", icon = "INV_Misc_Coin_03", group = "consolation",
       how = "Second best of 3 or more rollers, twice or more.",
       fit = function(_, x, g) return x.second >= 2 and Ranked(x.second, g.most.second) or nil end,
@@ -2626,11 +2902,11 @@ local function Moments(s, sum, extra, g)
         if x and source == "trash" then x.trash = x.trash + pick.value end
     end
     if #picks > 0 then
-        g.first = { name = picks[1].name, link = picks[1].e.link }
-        g.last = { name = picks[#picks].name, link = picks[#picks].e.link }
+        g.first = { name = picks[1].looter or picks[1].name, link = picks[1].e.link }
+        g.last = { name = picks[#picks].looter or picks[#picks].name, link = picks[#picks].e.link }
     end
 
-    g.most = { wins = 0, rolls = 0, second = 0, middling = 0, magpie = 0, boss = 0, trash = 0, leftovers = 0 }
+    g.most = { wins = 0, rolls = 0, busy = 0, second = 0, middling = 0, magpie = 0, boss = 0, trash = 0, leftovers = 0 }
     g.needsAvg, g.lossesAvg, g.needWinsAll = 0, 0, 0
     local most = g.most
     for _, p in ipairs(sum.players) do
@@ -2639,6 +2915,9 @@ local function Moments(s, sum, extra, g)
         g.needWinsAll = g.needWinsAll + p.needWins
         most.wins = math.max(most.wins, p.needWins + p.greedWins)
         most.rolls = math.max(most.rolls, x.rolls)
+        -- Rolls entered: in the roll log; numbers rolled, for runs without one.
+        x.busy = math.max(x.entered, x.rolls)
+        most.busy = math.max(most.busy, x.busy)
         most.second = math.max(most.second, x.second)
         most.middling = math.max(most.middling, Middling(x) or 0)
         most.magpie = math.max(most.magpie, x.magpie)
@@ -2666,7 +2945,7 @@ local function AwardFits(s, sum)
     g.board = board
     local extra = {}
     for i, p in ipairs(sum.players) do
-        board.best[i], board.need[i], board.greed[i] = p.bestValue, p.needValue, p.greedValue
+        board.best[i], board.need[i], board.greed[i] = p.bestItem, p.needValue, p.greedValue
         board.count[i], board.market[i] = p.count, p.market
         for field, sets in pairs({ role = g.roles, class = g.classes }) do
             if p[field] then
@@ -2845,8 +3124,8 @@ local function RunStats(s, sum)
     local st = { group = sum.market, mine = 0, jackpot = 0, kills = s.kills or 0 }
     for _, p in ipairs(sum.players) do
         if p.name == ns.Me(s) then st.mine = p.market end
-        if p.bestValue > st.jackpot then
-            st.jackpot, st.jackpotLink, st.jackpotBy = p.bestValue, p.bestLink, p.name
+        if p.bestItem > st.jackpot then
+            st.jackpot, st.jackpotLink, st.jackpotBy = p.bestItem, p.bestItemLink, p.name
         end
     end
     st.duration = ns.RunDuration(s)
@@ -2893,7 +3172,8 @@ function CommitRun(s)
             elseif who.mine == nil then
                 -- Your side of their earlier runs is unknown: both totals
                 -- start again, so that they always cover the same runs.
-                who.runs, who.value, who.mine = 0, 0, 0
+                -- The runs together stay counted: they were runs together.
+                who.value, who.mine = 0, 0
             end
             who.runs = who.runs + 1
             who.value = who.value + p.market
@@ -3063,7 +3343,9 @@ function handlers.ADDON_LOADED(name)
         for _, p in pairs(s.players or {}) do p.race, p.raceID, p.sex, p.gear = nil, nil, nil, nil end
     end
     if db.active then DropLooks(db.active) end
-    for _, s in ipairs(db.history) do DropLooks(s) end
+    for _, s in ipairs(db.history) do
+        if not ns.IsPacked(s) then DropLooks(s) end -- a packed run drops them as it unpacks (Code.lua)
+    end
     -- Loot bingo is gone (0.7.1): its switch, its tally of lines, and what
     -- each run kept for it (the card, high and low rolls, your deaths).
     db.options.bingo, db.bingo = nil, nil
@@ -3072,7 +3354,9 @@ function handlers.ADDON_LOADED(name)
     end
     if db.active then DropBingo(db.active) end
     for _, list in ipairs({ db.history, db.shared }) do
-        for _, s in ipairs(list) do DropBingo(s) end
+        for _, s in ipairs(list) do
+            if not ns.IsPacked(s) then DropBingo(s) end
+        end
     end
     -- Modern unless another theme was chosen (themes that no longer exist
     -- fall back to it too).
@@ -3194,12 +3478,25 @@ function handlers.PLAYER_LOGIN()
     RebuildRegulars()
     RebuildAwards()
     CountOldFarms()
-    -- People met in a single run, long ago, are forgotten: with random
-    -- groups the list would otherwise grow for ever.
-    local cutoff = time() - FORGET_AFTER
-    for name, who in pairs(db.people) do
-        if (who.runs or 0) <= 1 and (who.last or 0) < cutoff then db.people[name] = nil end
+    ns.AdoptOldFarms() -- a zone counted under its name and its map ID is one
+    -- A reveal still waiting at the logout or reload waits on.
+    if db.freshAt then
+        for _, s in ipairs(ns.AllRuns()) do
+            if ns.RunStart(s) == db.freshAt and not s.manual and not s.example then ns.fresh = s end
+        end
+        if not ns.fresh then db.freshAt = nil end
     end
+    -- People met in a single run or farm, long ago, are forgotten: with
+    -- random groups the list would otherwise grow for ever.
+    local cutoff = time() - FORGET_AFTER
+    local forgotten = {}
+    for name, who in pairs(db.people) do
+        if (who.runs or 0) + (who.farms or 0) <= 1 and (who.last or 0) < cutoff then
+            db.people[name] = nil
+            forgotten[name] = true
+        end
+    end
+    ns.TrimDrops(forgotten) -- old one-off junk goes, and so do the names of those forgotten
 end
 
 function handlers.PLAYER_ENTERING_WORLD(isLogin, isReload)
@@ -3305,8 +3602,10 @@ function handlers.PLAYER_LOGOUT()
     local runs = ns.AllRuns()
     runs[#runs + 1] = db.farmAside
     for _, s in ipairs(runs) do
-        for _, p in pairs(s.players or {}) do
-            for _, e in pairs(p.items or {}) do e.now = nil end
+        if not ns.IsPacked(s) then -- a run still packed has no prices of today
+            for _, p in pairs(s.players or {}) do
+                for _, e in pairs(p.items or {}) do e.now = nil end
+            end
         end
     end
     -- Last of all: the finished runs go into the saved file packed.
@@ -3473,7 +3772,7 @@ local function ClearRuns()
         if db.active.pinned then left = left + 1 else db.active = nil end
     end
     for i = #db.history, 1, -1 do
-        if db.history[i].pinned then
+        if ns.RunField(db.history[i], "pinned") then
             left = left + 1
         else
             table.remove(db.history, i)
@@ -3511,7 +3810,7 @@ function ns.AskClearRuns()
     if db.active and not db.active.pinned then own = 1 end
     if db.farmAside then own = own + 1 end
     for _, s in ipairs(db.history) do
-        if not s.pinned then own = own + 1 end
+        if not ns.RunField(s, "pinned") then own = own + 1 end
     end
     local shared = #db.shared
     if own + shared == 0 then
@@ -3559,7 +3858,11 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
     elseif cmd == "analysis" or cmd == "timeline" or cmd == "rolls" or cmd == "numbers" then
         ns.ShowAnalysis(cmd ~= "analysis" and cmd or nil, ns.ViewedRun())
     elseif cmd == "export" then
-        ns.ShowExport(arg == "all" and "all" or "run", ns.ViewedRun())
+        if arg ~= "all" and not ns.ViewedRun() then
+            Print("No run to export yet.")
+        else
+            ns.ShowExport(arg == "all" and "all" or "run", ns.ViewedRun())
+        end
     elseif cmd == "share" then
         ns.ToggleShare(ns.ViewedRun())
     elseif cmd == "import" then
@@ -3590,10 +3893,11 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         if ns.StopFarm() then
             return
         elseif db.active then
+            local ended = db.active
             FinalizeSession()
             CheckZone() -- a run ended by hand inside a dungeon: tracking goes on with a new one
             Print("Run ended.")
-            ns.ShowWindow()
+            ns.ShowWindow(false, HasLoot(ended) and ended or nil) -- on the run just ended, not the new one
         else
             Print("No run in progress.")
         end

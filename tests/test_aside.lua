@@ -1,7 +1,8 @@
 -- A farm and the dungeons on the way: going into a dungeon sets the farm
 -- aside, its clock waiting at the door, the strip with only Stop. Out of
 -- it, alive, the strip opens and asks "Add <dungeon> and resume?". Yes:
--- the farm goes on, the dungeon's time on its clock and your share of it
+-- the farm goes on, the dungeon's time on its clock (the rest of the time
+-- away paused) and your share of it
 -- as one line (on the strip, the solo page, the columns, in codes and in
 -- the saved file), while the zone's figures leave it out; the dungeon's
 -- run is filed away, and the window stays on it. No, Stop, a login or
@@ -145,6 +146,7 @@ check(strip:IsShown() and strip.ask:IsShown(), "out again: the strip opens and a
 print("-- Yes: the farm goes on, with the dungeon in it")
 NOW = NOW + 60
 local share, spent = Mine(dungeon), ns.RunDuration(dungeon)
+local yesAt = NOW -- a minute after leaving: that minute is a pause
 strip.yes.__scripts.OnClick(strip.yes)
 RunTimers()
 local line = farm.dungeons and farm.dungeons[1]
@@ -155,7 +157,8 @@ check(line and #farm.dungeons == 1 and line.name == "Stratholme" and line.m == m
       "one line for the dungeon: your share of it (7g) and its time")
 check(db.history[1] == dungeon and dungeon.endedAt == dungeon.leftAt, "the dungeon's run is over, filed away")
 check(main:IsShown() and ns.ViewedRun() == dungeon, "the window stays on the dungeon")
-check(Clock() == Fmt(NOW - start), "the clock has the dungeon's time in it: " .. Clock())
+check(Clock() == Fmt(door - start + spent + NOW - yesAt) and farm.pausedFor == 60,
+      "the clock has the dungeon's time in it, the wait outside paused: " .. Clock())
 check(strip.main.glyph == "pause" and strip.stop:IsShown() and not strip.ask:IsShown() and strip.total:IsShown(),
       "the strip is a farm's again")
 Tick(0.1)

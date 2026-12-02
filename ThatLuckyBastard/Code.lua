@@ -36,12 +36,15 @@ local MAX_CODE = 200000 -- longest code accepted, in characters
 -- spaces a chat program may have put around and into it.
 local MAX_TEXT = MAX_CODE + 20000
 -- The most a run may hold. A busy raid of forty has some 2,200 items,
--- 2,800 pickups, 170 rolls with 4,200 entries, and 13 bosses.
+-- 2,800 pickups, 170 rolls with 4,200 entries, and 13 bosses; the larger
+-- raids, and players coming and going, need room above that.
 local MAX_ITEMS = 6000         -- item entries, all players together
-local MAX_PICKUPS = 5000
-local MAX_ROLLS = 2000
-local MAX_ROLL_ENTRIES = 10000 -- players' entries, all rolls together
-local MAX_BOSSES = 60
+local MAX_PICKUPS = 10000      -- as many as a run logs (LOG_MAX in Core)
+local MAX_ROLLS = 5000
+local MAX_ROLL_ENTRIES = 100000 -- players' entries, all rolls together
+local MAX_BOSSES = 1000
+local MAX_NAMES = 400          -- everyone who was in the run, joined and gone
+local MAX_TIME = 366 * 86400   -- seconds: a run left going for a long while
 local MAX_DUNGEONS = 60        -- dungeons taken into one farm
 local DAMAGED = "This code is incomplete or damaged. Copy all of it, and try again."
 local TOO_LONG = "This is too long to be a run's code."
@@ -137,7 +140,7 @@ end
 -- A run's id in chat links: when it started, in base 36, so that it is
 -- letters and digits only.
 function ns.ShareId(s)
-    local n, out = s.startedAt or 0, ""
+    local n, out = (ns.RunStart and ns.RunStart(s)) or 0, ""
     repeat
         local d = n % 36
         out = DIGITS:sub(d + 1, d + 1) .. out
@@ -184,13 +187,18 @@ function ns.EncodeRun(s, written)
 
     -- Players, each with their items. An item's category and quality share
     -- one digit.
+    -- A farm still going (shared before Stop) is written as it stands
+    -- now: the stays and the pause going on end here, in the code only.
+    local finish = s.endedAt or s.leftAt or s.asideAt or time()
     local players, entryIds = {}, {}
     for _, name in ipairs(playerNames) do
         local p = s.players[name]
         local st = s.rollStats and s.rollStats[name] or {}
+        local stay = p.time
+        if p.since then stay = (stay or 0) + math.max(finish - p.since, 0) end
         local fields = { Join({ N(Name(name)), S(p.class), p.role and p.role:sub(1, 1) or "",
                                 N(st.sum), N(st.n), N(st.high), N(st.low), N(st.passes), N(p.money),
-                                N(p.time) }, ".") }
+                                N(stay) }, ".") }
         local entries = {}
         for _, e in pairs(p.items) do entries[#entries + 1] = e end
         table.sort(entries, function(a, b)
@@ -257,12 +265,13 @@ function ns.EncodeRun(s, written)
         dungeons[#dungeons + 1] = table.concat({ S(d.name), N(d.v), N(d.m), N(d.t) }, "'")
     end
 
-    local finish = s.endedAt or s.leftAt or time()
+    local paused = s.pausedFor
+    if s.pausedAt then paused = (paused or 0) + math.max(finish - s.pausedAt, 0) end
     local nameList = {}
     for i, name in ipairs(names) do nameList[i] = S(name) end
     local body = PREFIX .. table.concat({
         Join({ S(s.name or "Run"), N(s.instanceID), N(s.startedAt), N(math.max(finish - (s.startedAt or finish), 0)),
-               N(owner), N(s.kills), s.manual and "1" or "", N(s.pausedFor), table.concat(dungeons, ".") }, ","),
+               N(owner), N(s.kills), s.manual and "1" or "", N(paused), table.concat(dungeons, ".") }, ","),
         table.concat(nameList, ","),
         table.concat(tails, ","),
         table.concat(players, ";"),
@@ -305,7 +314,7 @@ local function Build(sec, itemNames, read)
     local head = Split(sec[1], ",")
     local names = {}
     for i, text in ipairs(Split(sec[2], ",")) do names[i] = ReadS(text, 64) end
-    assert(#names >= 1 and #names <= 80, "names")
+    assert(#names >= 1 and #names <= MAX_NAMES, "names")
     local function NameAt(text)
         local i = Num(text, 1, #names)
         return i and names[i]
@@ -315,18 +324,18 @@ local function Build(sec, itemNames, read)
         name = ReadS(head[1], 80),
         instanceID = Num(head[2], 0, 1e9),
         startedAt = Num(head[3], 1, 4e9),
-        kills = Num(head[6], 0, 100),
+        kills = Num(head[6], 0, MAX_BOSSES),
         names = names,
         players = {},
     }
     assert(s.startedAt, "start")
     if s.name == "" then s.name = "Run" end
-    s.endedAt = s.startedAt + (Num(head[4], 0, 7 * 86400) or 0)
+    s.endedAt = s.startedAt + (Num(head[4], 0, MAX_TIME) or 0)
     s.recordedBy = NameAt(head[5])
     -- A farm, and its pauses (0.9.0); older versions read past them.
     assert(head[7] == nil or head[7] == "" or head[7] == "1", "farm")
     s.manual = head[7] == "1" or nil
-    s.pausedFor = Num(head[8], 0, 7 * 86400)
+    s.pausedFor = Num(head[8], 0, MAX_TIME)
     -- The dungeons taken into a farm (0.9.0): each one's name, your share
     -- at vendor value and at its value, and its time.
     local dungeons = Split(head[9], ".")
@@ -335,7 +344,7 @@ local function Build(sec, itemNames, read)
         local f = Split(text, "'")
         assert(#f <= 4, "dungeon")
         dungeons[i] = { name = ReadS(f[1], 80), v = Num(f[2], 0, 1e11) or 0, m = Num(f[3], 0, 1e11) or 0,
-                        t = Num(f[4], 0, 7 * 86400) or 0 }
+                        t = Num(f[4], 0, MAX_TIME) or 0 }
     end
     s.dungeons = dungeons[1] and dungeons or nil
 
@@ -354,7 +363,7 @@ local function Build(sec, itemNames, read)
         assert(name and not s.players[name] and class:match("^%u*$"), "player")
         -- Coins (copper) came with 0.6.1: older versions read past them.
         local p = { class = class ~= "" and class or nil, role = ROLES[h[3] or ""], items = {},
-                    money = Num(h[9], 0, 1e11), time = Num(h[10], 0, 7 * 86400) } -- time: in a farm's group (0.9.0)
+                    money = Num(h[9], 0, 1e11), time = Num(h[10], 0, MAX_TIME) } -- time: in a farm's group (0.9.0)
         if (h[5] or "") ~= "" then
             s.rollStats = s.rollStats or {}
             s.rollStats[name] = { sum = Num(h[4], 0, 1e7) or 0, n = Num(h[5], 0, 1e5), high = Num(h[6], 0, 100),
@@ -411,7 +420,7 @@ local function Build(sec, itemNames, read)
     local log, t = {}, 0
     for _, text in ipairs(Split(sec[5], ",")) do
         local f = Split(text, ".")
-        t = t + (Num(f[1], -1e6, 1e6) or 0)
+        t = t + (Num(f[1], -MAX_TIME, MAX_TIME) or 0)
         local id = Num(f[2], 1, 1e5)
         assert(id and whose[id] and t >= 0 and #log < MAX_PICKUPS, "pickup")
         log[#log + 1] = ("%d:%d:%d:%d"):format(t, whose[id], id, Num(f[3], 1, 1e6) or 1)
@@ -433,7 +442,7 @@ local function Build(sec, itemNames, read)
         end
         local k, w = Num(h[1], 1, 1e8), Num(h[3], 1, #names)
         assert(k and w and #rollLog < MAX_ROLLS, "roll")
-        rollLog[#rollLog + 1] = { k = tostring(k), t = Num(h[2], 0, 1e6) or 0, w = w, m = h[4] == "n" and "n" or "g",
+        rollLog[#rollLog + 1] = { k = tostring(k), t = Num(h[2], 0, MAX_TIME) or 0, w = w, m = h[4] == "n" and "n" or "g",
                                   r = table.concat(parts, ",") }
     end
 
@@ -442,7 +451,7 @@ local function Build(sec, itemNames, read)
         assert(#bosses < MAX_BOSSES, "boss")
         local f = Split(text, ".")
         local name = ReadS(f[2], 80)
-        bosses[#bosses + 1] = { t = Num(f[1], 0, 1e6) or 0, name = name ~= "" and name or nil }
+        bosses[#bosses + 1] = { t = Num(f[1], 0, MAX_TIME) or 0, name = name ~= "" and name or nil }
     end
 
     local switched = Split(sec[8], ".")
@@ -533,14 +542,14 @@ end
 function ns.SharedByDate()
     local out = {}
     for i, s in ipairs(ns.db.shared) do out[i] = s end
-    table.sort(out, function(a, b) return (a.startedAt or 0) > (b.startedAt or 0) end)
+    table.sort(out, function(a, b) return (ns.RunStart(a) or 0) > (ns.RunStart(b) or 0) end)
     return out
 end
 
 -- One of your own runs: a code of it opens the run itself, not a copy.
 local function OwnRun(s)
     for _, run in ipairs(ns.AllRuns()) do
-        if run.startedAt == s.startedAt and ns.Me(run) == s.recordedBy then return run end
+        if ns.RunStart(run) == s.startedAt and ns.Me(run) == s.recordedBy then return run end
     end
 end
 
@@ -550,12 +559,24 @@ end
 function ns.ImportCode(code, from)
     local s, err = ns.DecodeRun(code)
     if not s then return nil, err end
+    -- Every code names who recorded it: one that does not was put
+    -- together by hand, and would pass for one of yours.
+    if not s.recordedBy then return nil, DAMAGED end
     local own = OwnRun(s)
     if own then return own end
     s.sharedBy, s.receivedAt = from or s.recordedBy, time()
     local list = ns.db.shared
     for i = #list, 1, -1 do
-        if list[i].startedAt == s.startedAt and list[i].recordedBy == s.recordedBy then table.remove(list, i) end
+        local old = list[i]
+        if ns.RunStart(old) == s.startedAt and ns.RunField(old, "recordedBy") == s.recordedBy then
+            -- A copy that came by link, from its recorder, gives way only to
+            -- another by link from them: a pasted code may have been changed.
+            if ns.RunField(old, "shareId") and (not from or from ~= ns.RunField(old, "sharedBy")) then
+                return nil, ("You have this run already: %s sent it."):format(ns.DisplayName(old.sharedBy or "?"))
+            end
+            s.note = s.note or old.note -- your note stays with the run
+            table.remove(list, i)
+        end
     end
     table.insert(list, 1, s)
     ns.TrimShared()
@@ -613,6 +634,22 @@ local packedAs = setmetatable({}, { __mode = "k" })
 
 local function IsPacked(v)
     return type(v) == "table" and type(rawget(v, "c")) == "string" and rawget(v, "players") == nil
+end
+ns.IsPacked = IsPacked
+
+-- What lists of runs need of a run still packed (see "Unpacked when first
+-- read", below), read without unpacking it: when it started (from its
+-- code's head), and fields kept outside the code (pinned, shareId,
+-- sharedBy, recordedBy...).
+function ns.RunStart(s)
+    if not IsPacked(s) then return s.startedAt end
+    local third = rawget(s, "c"):match("^TLB1![^!,]*,[^!,]*,([^!,]*)")
+    return Num(third, 1, 4e9)
+end
+function ns.RunField(s, key)
+    if not IsPacked(s) then return s[key] end
+    local x = rawget(s, "x")
+    return x and x[key]
 end
 
 -- Plain values, and tables of them, compared all the way down.
@@ -806,8 +843,74 @@ end
 
 local LISTS = { "history", "shared" }
 
--- When the saved data has loaded: every record becomes the run it holds.
--- Returns how many could not be read (they wait in db.unread).
+----------------------------------------------------------------------
+-- Unpacked when first read
+--
+-- Unpacking every run at login cost a second and a hundred megabytes at a
+-- thousand runs, and packing them all again at logout as much. So a
+-- record stays a record until something reads its run: its first field
+-- read (anything but the record's own) unpacks it, there and then, into
+-- the same table. Most sessions read a few runs; a run never read is
+-- saved again as the record it was, at no cost. Lists that only need
+-- when a run started, or whether it is pinned, read that from the record
+-- (ns.RunStart, ns.RunField). At login each record's code is checked
+-- (its checksum, cheap): a damaged one is set aside, as before.
+----------------------------------------------------------------------
+
+-- Fields of runs from features that are gone, dropped as a run unpacks.
+local RETIRED = { "bingo", "rollHigh", "rollLow", "myDeaths", "lookedAt" }
+
+-- Turns record `t` into its run, in place. A record that cannot be read
+-- after all (its code is whole but this version refuses it) is kept in
+-- db.unread, and the table becomes an empty run in its place for the
+-- session; the next save leaves it out.
+local LAZY = {}
+local RECORD_KEYS = { c = true, n = true, m = true, e = true, d = true, x = true }
+local function Wake(t)
+    setmetatable(t, nil)
+    local record = {}
+    for k in pairs(RECORD_KEYS) do record[k] = rawget(t, k) end
+    for k in pairs(record) do rawset(t, k, nil) end
+    local ok, s = pcall(ns.UnpackRun, record)
+    if ok and s then
+        for _, k in ipairs(RETIRED) do s[k] = nil end
+        for k, v in pairs(s) do rawset(t, k, v) end
+        packedAs[t] = record
+        if rawget(t, "sharedBy") then pcall(LoadNames, t) end -- stand-in item names, asked for again
+    else
+        local db = ns.db
+        db.unread = db.unread or {}
+        db.unread[#db.unread + 1] = { from = "history", record = record }
+        for _, key in ipairs(LISTS) do
+            for i = #db[key], 1, -1 do
+                if db[key][i] == t then db.unread[#db.unread].from = key end
+            end
+        end
+        rawset(t, "name", "Unreadable run")
+        rawset(t, "players", {})
+        rawset(t, "unreadable", true)
+    end
+    return t
+end
+LAZY.__index = function(t, k)
+    Wake(t)
+    return rawget(t, k)
+end
+ns.WakeRun = function(s) if IsPacked(s) and getmetatable(s) == LAZY then Wake(s) end return s end
+
+-- A record's code is whole: it starts as a code does, has its eight
+-- sections, and its checksum is right. Cheap next to unpacking it.
+local function Intact(record)
+    local code = record.c
+    if type(code) ~= "string" or #code > MAX_CODE or code:sub(1, #PREFIX) ~= PREFIX then return false end
+    local body, check = code:match("^(.*)!([%w+/]+)$")
+    if not body or select(2, code:gsub("!", "")) ~= 9 then return false end
+    return Num(check, 0, 16777213) == Checksum(body)
+end
+
+-- When the saved data has loaded: every record whose code is whole stays
+-- as it is, to be unpacked when first read; a damaged one waits in
+-- db.unread. Returns how many could not be read.
 function ns.UnpackRuns(db)
     -- Those set aside before get another try: this version may read them.
     local waiting = db.unread or {}
@@ -822,10 +925,9 @@ function ns.UnpackRuns(db)
         local list, runs = db[key], {}
         for _, v in ipairs(list) do
             if IsPacked(v) then
-                local ok, s = pcall(ns.UnpackRun, v)
-                if ok and s then
-                    packedAs[s] = v
-                    runs[#runs + 1] = s
+                local checked, whole = pcall(Intact, v)
+                if checked and whole then
+                    runs[#runs + 1] = setmetatable(v, LAZY)
                 else
                     db.unread = db.unread or {}
                     db.unread[#db.unread + 1] = { from = key, record = v }
@@ -837,7 +939,7 @@ function ns.UnpackRuns(db)
         end
         for i = 1, math.max(#list, #runs) do list[i] = runs[i] end
         if #waiting > 0 then -- a run that came back goes where its date puts it
-            table.sort(list, function(a, b) return (a.startedAt or 0) > (b.startedAt or 0) end)
+            table.sort(list, function(a, b) return (ns.RunStart(a) or 0) > (ns.RunStart(b) or 0) end)
         end
     end
     return unread
@@ -850,6 +952,11 @@ end
 function ns.PackRuns(db)
     for _, key in ipairs(LISTS) do
         local list = db[key]
+        -- A run that turned out unreadable is kept in db.unread already.
+        for i = #list, 1, -1 do
+            if type(list[i]) == "table" and rawget(list[i], "unreadable") then table.remove(list, i) end
+        end
+        -- A record never unpacked is saved as it is.
         for i, s in ipairs(list) do
             if type(s) == "table" and not IsPacked(s) and type(s.players) == "table" then
                 local ok, record = pcall(ns.PackRun, s)

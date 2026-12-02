@@ -114,7 +114,11 @@ local function Figures(s, p, insights)
     add({ rule = true })
     add({ label = "Total" })
     add({ big = Money(p.market) })
-    local perHour = seconds and seconds >= (ns.MIN_TIMED_RUN or 60) and p.market * 3600 / seconds or nil
+    -- Per hour as the zone's figures count it: the farming, without the
+    -- dungeons taken in (their gold and their time).
+    local farmed = ns.FarmTime(s)
+    local gold = p.market - (p.dungeon or 0)
+    local perHour = farmed and farmed >= (ns.MIN_TIMED_RUN or 60) and gold * 3600 / farmed or nil
     add({ label = "Per hour", value = perHour and Money(perHour) or "-" })
     if s.manual then
         local zone = ns.FarmZone(s)
@@ -128,8 +132,9 @@ local function Figures(s, p, insights)
             if zone.best then add({ label = "Your best", value = GoldHour(zone.best) }) end
         end
     elseif insights and insights.minePct then
+        local pct = math.floor(insights.minePct + 0.5) -- rounded, not cut toward zero
         add({ label = "Your average", value = ("%s%+d%%|r"):format(
-            insights.minePct >= 0 and Breakdown.GoodCode() or Breakdown.BadCode(), insights.minePct + 0.5) })
+            pct >= 0 and Breakdown.GoodCode() or Breakdown.BadCode(), pct) })
     end
     add({ rule = true })
     add({ label = "Best item" })
@@ -232,7 +237,7 @@ function Breakdown.RenderSolo(s, sum, insights)
             else
                 t.value:SetJustifyH("RIGHT")
                 t.value:SetFontObject(paper and "ThatLuckyBastardReceiptInk" or "GameFontHighlightSmall")
-                t.label:SetText(paper and (line.label or ""):upper() or line.label or "")
+                t.label:SetText(paper and ns.Upper(line.label or "") or line.label or "")
                 t.value:SetText(line.value or "")
                 y = y - (line.small and 16 or LINE)
             end

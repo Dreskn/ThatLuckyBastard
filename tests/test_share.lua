@@ -477,11 +477,11 @@ check(s2 == nil and fast2 and why2 == "This is too long to be a run's code.", "a
 local s3, why3, fast3 = Timed("TLB1!" .. ("a"):rep(210000))
 check(s3 == nil and fast3 and why3 == "This is too long to be a run's code.", "a code past 200,000 characters: too long")
 
--- Bosses: sixty at most.
-local sixty = ns.DecodeRun(Forge(code, { [7] = ("1,"):rep(59) .. "1" }))
-check(sixty and #sixty.bosses == 60, "sixty boss kills are read")
-local s4, _, fast4 = Timed(Forge(code, { [7] = ("1,"):rep(60) .. "1" }))
-check(s4 == nil and fast4, "sixty-one are not")
+-- Bosses: a thousand at most.
+local sixty = ns.DecodeRun(Forge(code, { [7] = ("1,"):rep(999) .. "1" }))
+check(sixty and #sixty.bosses == 1000, "a thousand boss kills are read")
+local s4, _, fast4 = Timed(Forge(code, { [7] = ("1,"):rep(1000) .. "1" }))
+check(s4 == nil and fast4, "a thousand and one are not")
 local s5, _, fast5 = Timed(Forge(code, { [7] = ("1,"):rep(90000) .. "1" }))
 check(s5 == nil and fast5, "ninety thousand: refused at once")
 
@@ -545,13 +545,16 @@ check(raidBack and raidFast and raidItems == pick and #raidBack.log == pick and 
       and #raidBack.bosses == 13, ("a raid of forty reads back whole: %d items, 200 rolls, 13 bosses (%s)")
           :format(raidItems, tostring(raidWhy)))
 check(#raidCode < 600 * 236, "and its code fits what a link carries (600 messages, 141,600 characters)")
--- Ten thousand roll entries in all: forty players in 250 rolls, not 251.
+-- The larger raids: forty players in 600 rolls (24,000 entries) are read;
+-- five thousand rolls at most.
 local everyone = {}
 for i = 1, 40 do everyone[i] = Base64(i) .. "(5" end
-local function Rolls(n) return Forge(raidCode, { [6] = (("1.0.1.n," .. table.concat(everyone, ",") .. ";"):rep(n)):sub(1, -2) }) end
-local full, _, fast10 = Timed(Rolls(250))
-check(full and #full.rollLog == 250 and fast10, "forty players in 250 rolls: read")
-local s11, _, fast11 = Timed(Rolls(251))
-check(s11 == nil and fast11, "one roll more is over the limit on entries: refused")
+local function Rolls(n, who) return Forge(raidCode, { [6] = (("1.0.1.n," .. (who or table.concat(everyone, ",")) .. ";"):rep(n)):sub(1, -2) }) end
+local full, _, fast10 = Timed(Rolls(600))
+check(full and #full.rollLog == 600 and fast10, "forty players in 600 rolls: read")
+local five, _, fast12 = Timed(Rolls(5000, everyone[1]))
+check(five and #five.rollLog == 5000 and fast12, "five thousand rolls: read")
+local s11, _, fast11 = Timed(Rolls(5001, everyone[1]))
+check(s11 == nil and fast11, "one roll more is over the limit: refused")
 
 print(FAILED and (FAILED .. " check(s) FAILED") or "all checks passed (sharing)")

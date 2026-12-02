@@ -118,8 +118,8 @@ check(sword.split and #sword.split == 2, "ticking Cole splits it two ways")
 check(bryn.market == 25000 and cole.market == 25000 and sum.market == before.market,
       "each holds half its value; the run's total stays the same")
 check(bryn.count == 1 and cole.count == 0, "the copy picked up stays Bryn's")
-check(bryn.needWins == 1 and cole.needWins == 0 and bryn.needValue == 25000 and cole.needValue == 25000,
-      "the Need win stays Bryn's, its value goes with the shares")
+check(bryn.needWins == 1 and cole.needWins == 0 and bryn.needValue == 25000 and cole.needValue == 0,
+      "the Need win stays Bryn's, and so does its value, his share of it: Cole never rolled")
 check(#cole.cats.bop.items == 1 and cole.cats.bop.items[1].from == BRYN, "the sword is listed under Cole too")
 TEXTLOG = {}
 ns.Refresh()

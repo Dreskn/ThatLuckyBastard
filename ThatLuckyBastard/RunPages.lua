@@ -221,9 +221,15 @@ function DrawTimeline(s)
     xEnd:SetShown(has)
     timelineNote:SetShown(not has)
     if not has then
+        local coins = false
+        for _, p in pairs(s and s.players or {}) do
+            if (p.money or 0) > 0 then coins = true end
+        end
         timelineNote:SetText(not s and "No run to show yet."
-            or ((s.log or s == ns.db.active) and "Nothing has been picked up in this run."
-                or "No timeline: this run was recorded before pickup times were kept."))
+            or (s.log and s.log[1] and "Only hidden categories were picked up.")
+            or ((s.log or s == ns.db.active) and (coins and "Only coins: the chart shows items."
+                or "Nothing has been picked up in this run."))
+            or "No timeline: this run was recorded before pickup times were kept.")
         return
     end
 
@@ -252,8 +258,11 @@ function DrawTimeline(s)
     -- is a staircase: flat until a pickup, then straight up. Pickups that
     -- fall on the same pixel are drawn as one step.
     local count = math.min(#data.series, MAX_SERIES)
-    caption:SetText("Running totals. Vertical lines are boss kills."
-        .. (#data.series > count and ("  The %d richest of %d players."):format(count, #data.series) or ""))
+    local players = 0
+    for _ in pairs(s.players) do players = players + 1 end
+    -- Coins are not timed: the lines are items only, below the run's total.
+    caption:SetText("Running totals, items only. Vertical lines are boss kills."
+        .. (#data.series > count and ("  The %d richest of %d players."):format(count, players) or ""))
     for i = count, 1, -1 do
         local c = PALETTE[i]
         local px, py = 0, 0
@@ -384,7 +393,7 @@ local function NeedLine(s)
     for _, p in ipairs(ns.Summarize(s, true).players) do
         if p.count > 0 or p.market > 0 then
             if #parts < NEED_NAMES then
-                local who = ns.ClassColored(ns.FirstName(p.name), p.class)
+                local who = ns.ClassColored(ns.DisplayName(p.name), p.class)
                 local money = ns.MoneyPlain(p.market)
                 parts[#parts + 1] = p.count > 0 and ("%s %d (%s)"):format(who, p.count, money)
                     or ("%s (%s)"):format(who, money) -- a share of an item someone else won
@@ -437,12 +446,12 @@ function DrawRolls(s)
             if x.name == roll.winner then
                 winnerRoll = x
             elseif x.choice == "pass" then
-                others[#others + 1] = ns.FirstName(x.name) .. " passed"
+                others[#others + 1] = ns.DisplayName(x.name) .. " passed"
             else
                 -- A choice other than the winning one is named: a Greed
                 -- against a Need was never in the race.
                 local tag = x.choice ~= roll.method and (" " .. CHOICE_TEXT[x.choice]) or ""
-                others[#others + 1] = ns.FirstName(x.name) .. tag .. (x.roll and (" " .. x.roll) or "")
+                others[#others + 1] = ns.DisplayName(x.name) .. tag .. (x.roll and (" " .. x.roll) or "")
             end
         end
         r.cells[1]:SetText(Clock(roll.t))
@@ -501,9 +510,19 @@ local function NumberLines(s)
         head("Fairness")
         local text = ("%d / 100."):format(fair)
         local rec = s.instanceID and ns.db.records[s.instanceID]
-        if rec and (rec.fairRuns or 0) >= 2 then
-            text = text .. ("  Your average here: %d, over %d runs."):format(
-                rec.fairSum / rec.fairRuns + 0.5, rec.fairRuns)
+        -- Against the runs before it, as the window's footer compares; a run
+        -- counted before that was kept, against every other one.
+        local before, which = nil, "earlier"
+        if s.stats and s.stats.fairBefore then
+            before = s.stats.fairBefore
+        elseif rec and s.recorded then
+            before, which = { sum = (rec.fairSum or 0) - fair, runs = (rec.fairRuns or 0) - 1 }, "other"
+        elseif rec then
+            before = { sum = rec.fairSum or 0, runs = rec.fairRuns or 0 }
+        end
+        if before and before.runs >= 1 then
+            text = text .. ("  Your average here: %d, over %d %s %s."):format(
+                before.sum / before.runs + 0.5, before.runs, which, before.runs == 1 and "run" or "runs")
         end
         line(text)
         note("100: everyone got the same. 0: one player took everything.")
@@ -529,7 +548,7 @@ local function NumberLines(s)
                     ns.Signed(l.wins - l.expected))
                 local st = s.rollStats and s.rollStats[p.name]
                 if st and (st.n or 0) > 0 then
-                    text = text .. ("   |cff909090avg roll %d|r"):format(st.sum / st.n + 0.5)
+                    text = text .. ("   |cff909090avg roll %.1f|r"):format(st.sum / st.n) -- as Statistics shows it
                 end
                 line(text)
             end

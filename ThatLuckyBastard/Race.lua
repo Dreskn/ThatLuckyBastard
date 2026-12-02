@@ -34,8 +34,9 @@ local HOLD, PAUSE, OUT, IN = 0.3, 1.5, 0.4, 0.5
 -- its column.
 local PAUSE_MODELS, CHEER = 2.5, 1.3
 -- A racing column is this much taller than its head, for its pile: as
--- much as the window has room for under the heads, within these.
-local ROOM_MIN, ROOM_MAX = 150, 260
+-- much as the window has room for under the heads, within these (a short
+-- window with the tall 3D heads still sees the piles' floor).
+local ROOM_MIN, ROOM_MAX = 100, 260
 local token = 0
 -- When the race began: with its first frame on screen, nil until then.
 -- The window is often opened under a loading screen, where time

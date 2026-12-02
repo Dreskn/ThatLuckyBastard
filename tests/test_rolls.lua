@@ -83,7 +83,8 @@ TEXTLOG = {}
 Flip("need")
 check(switch.need.selected and not switch.all.selected, "a click switches to Need")
 check(Rows() == "need", "Need: only what was won on Need")
-check(Said("Need wins: Bryn 1 (5g") and not Said("Cole"), "and who won how many, worth how much")
+check(Said("Need wins: " .. ns.DisplayName(BRYN) .. " 1 (5g") and not Said("Cole"),
+      "and who won how many, worth how much, by the name the Names option gives")
 
 print("-- kept")
 ns.ToggleRunWindow("analysis", run) -- shut
@@ -125,6 +126,6 @@ check(greedy ~= run and switch.need:IsShown() and switch.need.selected and Rows(
       and Said("No Need wins in this run."), "another run, still on Need: it says nobody won on Need")
 TEXTLOG = {}
 ns.ShowAnalysis("rolls", run)
-check(switch.need.selected and Rows() == "need" and Said("Need wins: Bryn 1"), "and back on the first run, its Need win")
+check(switch.need.selected and Rows() == "need" and Said("Need wins: " .. ns.DisplayName(BRYN) .. " 1"), "and back on the first run, its Need win")
 
 print(FAILED and (FAILED .. " check(s) FAILED") or "all checks passed (rolls)")

@@ -170,6 +170,9 @@ for _, w in ipairs(FRAMES) do
     if w.__events and w.__events.START_LOOT_ROLL and w.__scripts.OnUpdate then watch = w end
 end
 local function Look(seconds) watch.__scripts.OnUpdate(watch, seconds or 5) end
+local wasID, wasName = WORLD.instanceID, WORLD.instance
+WORLD.inInstance, WORLD.instanceID, WORLD.instance = true, 9300, "Look Keep"
+Fire("PLAYER_ENTERING_WORLD", false, false)
 Close()
 Forget()
 WORLD.party, WORLD.visible = together, { ["Kett Longstride"] = true, ["Sela Marrow"] = true }
@@ -212,6 +215,15 @@ WORLD.raid = true
 Look()
 check(#PICTURES == 0, "nor in a raid: there a column catches whoever is in sight as it shows them")
 WORLD.raid = nil
+-- Out of the dungeon, with no run going: questing in a party catches nobody.
+WORLD.inInstance = false
+Fire("PLAYER_ENTERING_WORLD", false, false)
+WORLD.instanceID, WORLD.instance = wasID, wasName
+Forget()
+PICTURES = {}
+Look()
+Fire("PLAYER_REGEN_ENABLED")
+check(#PICTURES == 0, "with no run going, nobody is caught")
 -- Up to MAX_KEPT players are kept: the one caught longest ago goes
 -- first, never one on show.
 for i = 1, Models.MAX_KEPT do

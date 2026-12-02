@@ -358,8 +358,36 @@ strip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- rising, your items still out, and all of that and the others' for the
 -- group.
 local held = { coins = 0, items = 0, group = 0 }
--- The farm's totals as the breakdown has them, from the last draw.
+-- Pickups whose item the game had not loaded yet (entry = { name, copies }):
+-- held back too, whatever they turn out to be worth, until their line is out.
+local waiting = {}
+-- The farm's totals as the breakdown has them, from the last count.
 local totals = { coins = 0, items = 0, dungeons = 0, group = 0, players = 1 }
+
+-- Counts the totals again: at each draw, and the moment something is
+-- held back, so that a total never dips while the two disagree.
+local function Count()
+    totals.coins, totals.items, totals.dungeons, totals.group, totals.players = 0, 0, 0, 0, 1
+    local farm = ns.ActiveFarm() or ns.FarmAside()
+    if not farm then return end
+    local sum = ns.Summarize(farm)
+    local me = ns.Me(farm)
+    totals.group, totals.players = sum.market, #sum.players
+    for _, p in ipairs(sum.players) do
+        if p.name == me then
+            totals.coins, totals.items, totals.dungeons = p.money, p.market - p.money - p.dungeon, p.dungeon
+        end
+    end
+    local o = ns.db.options
+    for e, w in pairs(waiting) do
+        if e.count > 0 and (o.cats[e.cat] ~= false or o.countHidden) then
+            ns.MarkPrice(farm, e)
+            local worth = ns.EntryMarket(e) / e.count * w.copies
+            if w.name == me then totals.items = totals.items - worth end
+            totals.group = totals.group - worth
+        end
+    end
+end
 flash = { coins = 0, items = 0, dungeons = 0, group = 0 } -- GetTime() of the last thing that went in
 -- The question, from the last draw: its words, when it is up.
 local asking
@@ -447,7 +475,10 @@ local function Figures()
     strip.coins:SetText("coins " .. Lit(Gold(coins, ink), flash.coins))
     strip.items:SetText("items " .. Lit(Gold(items, ink), flash.items))
     strip.dungeons:SetText(totals.dungeons > 0 and ("dungeons " .. Lit(Gold(totals.dungeons, ink), flash.dungeons)) or "")
-    strip.hour:SetText(seconds >= 60 and (Gold(mine * 3600 / seconds, ink) .. "/h") or "")
+    -- Per hour of farming: the dungeons taken in left out, their gold and
+    -- their time, as the zone's figures count it.
+    local farmed = ns.FarmTime(s) or 0
+    strip.hour:SetText(farmed >= 60 and (Gold((coins + items) * 3600 / farmed, ink) .. "/h") or "")
     -- The switch: in a group, or with others in the farm (none while it
     -- is set aside); the group's total on its side, when it counts.
     if s == ns.ActiveFarm() and (IsInGroup() or totals.players > 1) then
@@ -571,28 +602,16 @@ function Draw()
     else
         strip.main:SetPoint("RIGHT", strip.close, "LEFT", -6, 0)
     end
-    -- Inside a dungeon there is nothing to start: its run is recorded.
-    local inside = not s and IsInInstance() and select(2, IsInInstance()) ~= "none"
-    strip.main.blocked = inside and "Inside a dungeon, its run is recorded already." or nil
-    strip.main:SetAlpha(inside and 0.4 or 1)
+    -- Inside a dungeon or a raid there is nothing to start.
+    local blocked = not s and ns.FarmBlocked() or nil
+    strip.main.blocked = blocked
+    strip.main:SetAlpha(blocked and 0.4 or 1)
     for _, b in ipairs({ strip.lock, strip.close }) do
         b.icon:SetVertexColor(strong[1], strong[2], strong[3], 1)
     end
     strip.lock.icon:SetTexCoord(Locked() and 0 or 0.5, Locked() and 0.5 or 1, 0, 1)
 
-    -- The farm's totals, as the breakdown counts them.
-    totals.coins, totals.items, totals.dungeons, totals.group, totals.players = 0, 0, 0, 0, 1
-    local farm = s or aside
-    if farm then
-        local sum = ns.Summarize(farm)
-        local me = ns.Me(farm)
-        totals.group, totals.players = sum.market, #sum.players
-        for _, p in ipairs(sum.players) do
-            if p.name == me then
-                totals.coins, totals.items, totals.dungeons = p.money, p.market - p.money - p.dungeon, p.dungeon
-            end
-        end
-    end
+    Count() -- the farm's totals, as the breakdown counts them
     Figures()
 end
 
@@ -753,6 +772,7 @@ local function ClearAll()
     end
     wipe(pops)
     wipe(floats)
+    wipe(waiting)
     held.coins, held.items, held.group = 0, 0, 0
     well:SetHeight(1)
 end
@@ -763,14 +783,34 @@ local function Follow()
     if ns.ActiveFarm() ~= farmShown then ClearAll() end
 end
 
+-- From Core: a pickup whose item the game has not loaded yet. Its line
+-- comes once it has (ns.FarmLoot); until then it stays out of the totals.
+function ns.FarmWaiting(name, e, count)
+    if not strip:IsShown() or not ns.ActiveFarm() then return end
+    Follow()
+    local w = waiting[e]
+    if w then w.copies = w.copies + count else waiting[e] = { name = name, copies = count } end
+    Count()
+end
+
+-- The line of a pickup that was waiting is out: it is held as lines are.
+local function Arrived(e, count)
+    local w = waiting[e]
+    if not w then return end
+    w.copies = w.copies - count
+    if w.copies <= 0 then waiting[e] = nil end
+end
+
 -- From Core, for each pickup of a farm: who, the item entry, how many,
 -- their worth, and what of it counts in the totals.
 function ns.FarmLoot(name, e, count, worth, counted)
     if not strip:IsShown() or not ns.ActiveFarm() then return end
     Follow()
+    Arrived(e, count)
     local s = ns.ActiveFarm()
     if name ~= ns.Me(s) then
         Rise(worth, false, counted) -- someone else's: its worth alone, over the group's total
+        Count()
         return
     end
     local now = GetTime()
@@ -779,6 +819,7 @@ function ns.FarmLoot(name, e, count, worth, counted)
             p.count, p.worth, p.counted = p.count + count, p.worth + worth, p.counted + counted
             p.t0 = now - IN -- out in full, and staying again
             held.items, held.group = held.items + counted, held.group + counted
+            Count()
             PaintPop(p)
             return
         end
@@ -786,6 +827,7 @@ function ns.FarmLoot(name, e, count, worth, counted)
     local p = NewPop()
     p.e, p.count, p.worth, p.counted, p.t0 = e, count, worth, counted, now
     held.items, held.group = held.items + counted, held.group + counted
+    Count()
     PaintPop(p)
     p:Show()
     pops[#pops + 1] = p
@@ -812,6 +854,7 @@ function ns.FarmCoins(mine, others)
     local counts = o.cats.coins ~= false or o.countHidden
     Rise(mine, true, counts and mine or 0)
     Rise(others, false, counts and others or 0)
+    Count()
 end
 
 ----------------------------------------------------------------------

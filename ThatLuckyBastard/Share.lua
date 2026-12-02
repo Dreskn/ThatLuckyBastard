@@ -22,7 +22,7 @@ local CHUNK = 236          -- characters of code per addon message, which holds 
 -- drops the rest: stay under that.
 local BURST, PACE = 8, 1.1
 local MAX_QUEUE = 400      -- messages waiting to go out; requests beyond that are turned down
-local MAX_PARTS = 600      -- messages accepted for one run: 141,600 characters. A busy raid of forty takes some 350
+local MAX_PARTS = 850      -- messages accepted for one run: 200,600 characters, as long as a code goes. A busy raid of forty takes some 350
 local TIMEOUT = 15         -- seconds without news before a request is given up
 
 -- The game's own channels, in case the client does not list them.
@@ -46,7 +46,9 @@ end
 -- Your own run with that link id: any of them, or only those you posted a
 -- link to.
 local function OwnRun(id, postedOnly)
-    for _, s in ipairs(ns.AllRuns()) do
+    local runs = ns.AllRuns()
+    runs[#runs + 1] = ns.FarmAside() -- a farm set aside for a dungeon is still yours
+    for _, s in ipairs(runs) do
         if ns.ShareId(s) == id and (s.shared or not postedOnly) then return s end
     end
 end
@@ -61,7 +63,12 @@ end
 -- Addon messages: what goes out is queued and paced
 ----------------------------------------------------------------------
 
-local queue, tokens, ticking = {}, BURST, false
+-- Each recipient has a lane of their own, and the lanes take turns: two
+-- players asking for a run at once each get a part every other message,
+-- so the second does not wait (and give up) while the first is served,
+-- and a stranger's requests cannot hold up your own.
+local lanes, order, queued = {}, {}, 0 -- [name] = messages waiting; whose turn, in order; how many in all
+local tokens, ticking = BURST, false
 local outgoing = {} -- ["name#id"] = true while that run is being sent to them
 local Pump
 
@@ -75,19 +82,23 @@ local THROTTLED = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessage
 
 function Pump()
     local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
-    while tokens >= 1 and queue[1] and send do
-        local m = table.remove(queue, 1)
-        tokens = tokens - 1
+    while tokens >= 1 and order[1] and send do
+        local to = table.remove(order, 1)
+        local lane = lanes[to]
+        local m = table.remove(lane, 1)
+        queued, tokens = queued - 1, tokens - 1
         local ok, result = pcall(send, PREFIX, m.text, "WHISPER", m.to)
         if ok and THROTTLED and result == THROTTLED then
             -- Sent too fast after all: it goes again on the next tick.
-            table.insert(queue, 1, m)
-            tokens = 0
+            table.insert(lane, 1, m)
+            table.insert(order, 1, to)
+            queued, tokens = queued + 1, 0
             break
         end
         if m.last then outgoing[m.last] = nil end
+        if lane[1] then order[#order + 1] = to else lanes[to] = nil end
     end
-    if not ticking and (queue[1] or tokens < BURST) then
+    if not ticking and (order[1] or tokens < BURST) then
         ticking = true
         C_Timer.After(PACE, Tick)
     end
@@ -95,7 +106,14 @@ end
 
 -- last: the transfer this message completes.
 local function Queue(text, to, last)
-    queue[#queue + 1] = { text = text, to = to, last = last }
+    local lane = lanes[to]
+    if not lane then
+        lane = {}
+        lanes[to] = lane
+        order[#order + 1] = to
+    end
+    lane[#lane + 1] = { text = text, to = to, last = last }
+    queued = queued + 1
     Pump()
 end
 
@@ -121,11 +139,19 @@ end
 function ns.RequestRun(from, id)
     if IsMe(from) then
         local s = OwnRun(id)
-        if s then ns.ShowRun(s) else Notice("That run is no longer kept.") end
+        if s and s == ns.FarmAside() then
+            Notice("That farm is set aside.", "It shows again once you resume or stop it.")
+        elseif s then
+            ns.ShowRun(s)
+        else
+            Notice("That run is no longer kept.")
+        end
         return
     end
     for _, s in ipairs(ns.db.shared) do
-        if s.shareId == id and Plain(s.sharedBy) == Plain(from) then return ns.ShowRun(s) end
+        if ns.RunField(s, "shareId") == id and Plain(ns.RunField(s, "sharedBy") or "") == Plain(from) then
+            return ns.ShowRun(s)
+        end
     end
     local key = Plain(from) .. "#" .. id
     if incoming[key] then return end -- already asked
@@ -138,7 +164,12 @@ end
 -- Someone clicked one of your links: send them the run's code.
 local function Answer(from, id)
     local s = OwnRun(id, true)
-    if not s or #queue > MAX_QUEUE then return Queue("N" .. id, from) end
+    if not s or queued > MAX_QUEUE then
+        -- A refusal is a courtesy: none past the limit, and none for someone
+        -- whose lane is full already (a flood of requests).
+        if queued <= MAX_QUEUE and #(lanes[from] or {}) < 3 then Queue("N" .. id, from) end
+        return
+    end
     local key = Plain(from) .. "#" .. id
     if outgoing[key] then return end -- on its way already
     outgoing[key] = true
@@ -345,10 +376,14 @@ local CHANNELS = {
     { label = "Say", command = "/s", chatType = "SAY" },
     { label = "Yell", command = "/y", chatType = "YELL" },
     { label = "Emote", command = "/e", chatType = "EMOTE", noSummary = true },
-    { label = "Party", command = "/p", chatType = "PARTY", usable = function() return IsInGroup() end },
-    { label = "Raid", command = "/ra", chatType = "RAID", usable = function() return IsInRaid() end },
+    -- Party and raid chat need a group of your own: a dungeon-finder
+    -- group alone talks in instance chat.
+    { label = "Party", command = "/p", chatType = "PARTY",
+      usable = function() return IsInGroup(LE_PARTY_CATEGORY_HOME or 1) end },
+    { label = "Raid", command = "/ra", chatType = "RAID",
+      usable = function() return IsInRaid(LE_PARTY_CATEGORY_HOME or 1) end },
     { label = "Raid warning", command = "/rw", chatType = "RAID_WARNING", noSummary = true, usable = function()
-        return IsInGroup() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+        return IsInGroup(LE_PARTY_CATEGORY_HOME or 1) and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
     end },
     { label = "Instance", command = "/i", chatType = "INSTANCE_CHAT",
       usable = function() return IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) end },

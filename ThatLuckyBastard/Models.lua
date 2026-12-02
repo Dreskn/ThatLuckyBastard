@@ -191,11 +191,14 @@ end
 
 -- Catches everyone in the group who is near and has no model yet; with
 -- `again`, also those caught a while ago and not on show. In a party
--- only: in a raid a model is caught when a column shows it, as anyone's
--- is who is in sight then.
+-- only, and during a run (questing in a party catches nobody): in a raid
+-- a model is caught when a column shows it, as anyone's is who is in
+-- sight then.
 local function CatchGroup(again)
     local o = ns.db and ns.db.options
     if not o or o.portrait ~= "3d" or not IsInGroup() or IsInRaid() then return end
+    local s = ns.db.active
+    if not s or not ns.InProgress(s) or s.pausedAt then return end
     for i = 1, 4 do
         local unit = "party" .. i
         if UnitExists(unit) and UnitIsVisible(unit) then

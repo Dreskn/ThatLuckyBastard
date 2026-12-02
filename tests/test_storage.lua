@@ -19,6 +19,7 @@ local db = ThatLuckyBastardDB
 ----------------------------------------------------------------------
 local function Clone(v)
     if type(v) ~= "table" then return v end
+    NS.WakeRun(v) -- a run still packed (unpacked when first read) is copied as its run
     local out = {}
     for k, x in next, v do out[k] = Clone(x) end
     return out
@@ -271,9 +272,9 @@ StaysTable("a name too long for a code", function(s)
     s.name = ("x"):rep(120)
     return function(t) t.name = name end
 end)
-StaysTable("a run of more than a week", function(s)
+StaysTable("a run of more than a year", function(s)
     local ended = s.endedAt
-    s.endedAt = s.startedAt + 9 * 86400
+    s.endedAt = s.startedAt + 400 * 86400
     return function(t) t.endedAt = ended end
 end)
 

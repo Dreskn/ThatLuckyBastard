@@ -149,7 +149,7 @@ local function SayLine(s)
         if o.called then
             line = "Called it! " .. tail
         else
-            line = ("I called %s (%s). "):format(ns.DisplayName(pick), o.mine and ns.Ordinal(o.mine.rank) or "gone")
+            line = ("I called %s (%s). "):format(ns.DisplayName(pick), o.mine and ns.Ordinal(o.mine.place or o.mine.rank) or "gone")
                 .. tail
         end
     end
@@ -223,7 +223,7 @@ function Draw()
         heading, foot = "Bets", "Bets are for dungeon and raid runs."
     elseif Open(s) then
         heading = "Who's the lucky bastard?"
-        foot = pick and ("Your call: " .. ns.FirstName(pick)) or "Calls close at the first roll."
+        foot = pick and ("Your call: " .. ns.FirstName(pick)) or "Calls close at the first roll, green item or boss."
         local row, col, lastGroup = 0, PER_ROW, nil
         for i, r in ipairs(Roster(s)) do
             if r.group ~= lastGroup or col == PER_ROW then row, col, lastGroup = row + 1, 0, r.group end
@@ -250,7 +250,7 @@ function Draw()
                 b.text:SetFontObject("GameFontHighlightSmall")
             end
             local first = ns.FirstName(r.name)
-            b.text:SetText((mine and STAR or "") .. (paper and first:upper() or ns.ClassColored(first, r.class)))
+            b.text:SetText((mine and STAR or "") .. (paper and ns.Upper(first) or ns.ClassColored(first, r.class)))
             b:Show()
         end
         y = y - row * (BTN_H + GAP) + GAP - PAD
@@ -275,7 +275,7 @@ function Draw()
                     lines = (paper and "CALLED IT! " or "|cffffd100Called it!|r ") .. tail
                 else
                     lines = tail .. ("\nYour call, %s, came %s."):format(
-                        Named(pick, o.mine and o.mine.class, paper), o.mine and ns.Ordinal(o.mine.rank) or "nowhere")
+                        Named(pick, o.mine and o.mine.class, paper), o.mine and ns.Ordinal(o.mine.place or o.mine.rank) or "nowhere")
                 end
                 local right, calls = Score(s, o)
                 lines = lines .. ("\n|cff909090Calls right: %d of %d.|r"):format(right, calls)
@@ -385,12 +385,19 @@ function ns.BetResult(s)
     if not (On() and Bettable(s) and Outcome(s)) then return end
     local token = {}
     resultToken = token
-    C_Timer.After(ns.db.options.popupLeave and RESULT_DELAY or 1, function()
+    local function Result()
         if resultToken ~= token then return end
+        -- The race still running (3D models make it longer): after it.
+        local race = ns.Breakdown and ns.Breakdown.race
+        if race and race.on then return C_Timer.After(1, Result) end
+        -- The next run's card, open for calls (straight into another
+        -- dungeon, or a group change): it stays, and this result waits.
+        if frame:IsShown() and cardRun ~= s and Open(cardRun) then return end
         Show(s)
         local o = Outcome(s)
         if o and o.called and ns.db.options.ceremonySound then ns.PlayKit("IG_QUEST_LIST_COMPLETE", 878) end
-    end)
+    end
+    C_Timer.After(ns.db.options.popupLeave and RESULT_DELAY or 1, Result)
 end
 
 -- Run `s` is filed (Core's FinalizeSession): its call is counted, once,

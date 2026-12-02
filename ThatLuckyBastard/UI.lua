@@ -188,7 +188,7 @@ local function MoneyGrey(c)
 end
 
 local function CatColored(text, cat)
-    if Breakdown.ink then return text:upper() end -- a receipt's heading
+    if Breakdown.ink then return ns.Upper(text) end -- a receipt's heading
     local c = cat.color
     return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, text)
 end
@@ -362,7 +362,7 @@ end
 -- A name in its class colour. On paper, class colours (yellow, pink) do
 -- not read: the name is printed in ink, in capitals.
 local function ClassColored(name, class)
-    if Breakdown.ink then return INK_CODE .. name:upper() .. "|r" end
+    if Breakdown.ink then return INK_CODE .. ns.Upper(name) .. "|r" end
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     if c then
         return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
@@ -377,7 +377,8 @@ local function Runs()
     local shared = ns.SharedByDate()
     local runs, j = {}, 1
     for _, s in ipairs(ns.AllRuns()) do
-        while shared[j] and not ns.InProgress(s) and (shared[j].startedAt or 0) > (s.startedAt or 0) do
+        -- By when they started, read without unpacking them (Code.lua).
+        while shared[j] and not ns.InProgress(s) and (ns.RunStart(shared[j]) or 0) > (ns.RunStart(s) or 0) do
             runs[#runs + 1] = shared[j]
             j = j + 1
         end
@@ -1104,7 +1105,7 @@ local function BuildLines(sum, awards, insights)
                             label = CatColored(cat.label, cat),
                             count = cat.coins and "" or Grey(tostring(group.count)), vendor = MoneyGrey(group.vendor),
                             market = MoneyGrey(group.market),
-                            share = Grey(Pct(group.market, p.market)),
+                            share = Grey(Pct(group.market, sum.market)), -- of the run, as every share here
                         })
                     end
                     for _, e in ipairs(group.items) do
@@ -1491,7 +1492,7 @@ function Render()
     -- in ns.fresh) is revealed the first time it is on show, however it
     -- got there: the window opened, or stepped back to it.
     if s ~= nil and s == ns.fresh then
-        ns.fresh = nil
+        ns.SetFresh(nil)
         reveal.pending = true
     end
 
@@ -1601,7 +1602,9 @@ function Render()
     headers.diff:SetShown(not useColumns and showShare)
     expandAll:SetShown(not useColumns)
     expandAll:ClearAllPoints()
-    expandAll:SetPoint("LEFT", betBtn:IsShown() and betBtn or f.meterBtn, "RIGHT", TOP_GAP, 0)
+    -- After the last button on show: Bet, else Farm, else Meter.
+    local last = (betBtn:IsShown() and betBtn) or (f.farmBtn:IsShown() and f.farmBtn) or f.meterBtn
+    expandAll:SetPoint("LEFT", last, "RIGHT", TOP_GAP, 0)
     -- Receipt theme: receipts come out of a printer slot; the list is
     -- printed on one long sheet.
     local paper = theme.paper and true or false
@@ -1622,7 +1625,16 @@ function Render()
         local n = math.min(#sum.players, MAX_COLUMNS)
         local wide = math.max(MINI_W - 24, Breakdown.BenchRoom(n, #sum.players > n))
         content:SetWidth(wide)
-        local high = Breakdown.RenderBench(sum.players, awards, 0, paper, true) - 10
+        -- The five with the most loot, in the order the options choose; the
+        -- rest after them, for the arrow.
+        local cards = {}
+        for _, p in ipairs(sum.players) do
+            if p.rank <= MAX_COLUMNS then cards[#cards + 1] = p end
+        end
+        for _, p in ipairs(sum.players) do
+            if p.rank > MAX_COLUMNS then cards[#cards + 1] = p end
+        end
+        local high = Breakdown.RenderBench(cards, awards, 0, paper, true) - 10
         content:SetHeight(high)
         title:SetText(("|T%s:16:16:0:0|t %s"):format(ns.LOGO, ns.ShortName(s)))
         title:SetWidth(math.max(20, wide - 54)) -- cut short before the cogwheel and the cross
@@ -1740,7 +1752,17 @@ function RenderList(lines, showVendor, showShare, top, left)
         if line.wide then
             r.label:SetPoint("RIGHT", -4, 0) -- a note: no figures to make room for
         else
-            r.label:SetPoint("RIGHT", r.count, "LEFT", -4, 0)
+            -- Up to the first column with something in it: an empty Qty (the
+            -- solo page's lines, say) leaves its room to the name.
+            local stop = r.share
+            for _, col in ipairs({ { r.count, line.count }, { r.vendor, showVendor and line.vendor },
+                                   { r.market, line.market }, { r.diff, showShare and line.diff } }) do
+                if col[2] and col[2] ~= "" then
+                    stop = col[1]
+                    break
+                end
+            end
+            r.label:SetPoint("RIGHT", stop, "LEFT", -4, 0)
         end
         r.label:SetText(line.label or "")
         r.count:SetText(line.count or "")

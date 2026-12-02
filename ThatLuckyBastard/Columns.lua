@@ -288,6 +288,19 @@ local function BuildColumnLines(sum, o)
         end
     end
 
+    -- A row's key: the item, and for a split one which pickup it is (the
+    -- looter's entry), so that the shares of one split item line up across
+    -- the columns, and a player's own copies and a share of someone
+    -- else's are two rows, each with its own marks and menu.
+    local function LineKey(e)
+        local k = ns.ItemKey(e)
+        if e.from or e.away or (e.ways or 1) > 1 then
+            local real = ns.RealEntry(e)
+            k = k .. "#" .. tostring(real.id or real)
+        end
+        return k
+    end
+
     -- The same rows for everyone: every item anyone has in this group,
     -- ordered by name or by combined value.
     local function Aligned(cat)
@@ -295,7 +308,7 @@ local function BuildColumnLines(sum, o)
         for _, p in ipairs(sum.players) do
             local cs = GroupOf(p, cat)
             for _, e in ipairs(cs and cs.items or {}) do
-                local k = ns.ItemKey(e)
+                local k = LineKey(e)
                 local u = union[k]
                 if not u then
                     u = { key = k, name = ns.ItemName(e), total = 0, quest = e.cat == "quest" }
@@ -315,9 +328,9 @@ local function BuildColumnLines(sum, o)
 
         for i, p in ipairs(sum.players) do
             local cs = GroupOf(p, cat)
-            local mine = {} -- this player's items by key (same item merged)
+            local mine = {} -- this player's items by key (same item, same share, merged)
             for _, e in ipairs(cs and cs.items or {}) do
-                local k = ns.ItemKey(e)
+                local k = LineKey(e)
                 local m = mine[k]
                 if m then
                     m.count, m.market = m.count + e.count, m.market + ns.EntryMarket(e)
@@ -429,14 +442,14 @@ local function DrawHead(c, p, v)
         c.rank:SetFontObject("ThatLuckyBastardReceiptInkBold")
         c.rank:SetTextColor(INK[1], INK[2], INK[3])
         c.rank:SetPoint("TOP", 0, yRank)
-        c.rank:SetText("*** " .. ns.Ordinal(p.rank):upper() .. " ***")
+        c.rank:SetText("*** " .. ns.Ordinal(p.place or p.rank):upper() .. " ***")
     else
         c.rank:SetFontObject("GameFontNormalSmall")
         c.rank:SetPoint("TOPLEFT", 6, -8)
         if podium then
-            local medal = MEDALS[p.rank] or MEDALS[4]
+            local medal = MEDALS[p.place or p.rank] or MEDALS[4] -- tied players share a place
             c.medal:SetColorTexture(medal[1], medal[2], medal[3], 0.95)
-            c.rank:SetText(ns.Ordinal(p.rank))
+            c.rank:SetText(ns.Ordinal(p.place or p.rank))
             c.rank:SetTextColor(medal[1], medal[2], medal[3])
         end
     end
@@ -449,8 +462,12 @@ local function DrawHead(c, p, v)
     if paper then
         c.ring:SetVertexColor(INK_GREY[1], INK_GREY[2], INK_GREY[3])
         c.ringInner:SetVertexColor(0.851, 0.824, 0.761)
+        -- The 3D model's frame too: grey ink on the paper, not a dark box.
+        c.box:SetColorTexture(INK_GREY[1], INK_GREY[2], INK_GREY[3], 1)
+        c.boxInner:SetColorTexture(0.851, 0.824, 0.761, 1)
     else
         c.ringInner:SetVertexColor(DISC[1], DISC[2], DISC[3])
+        c.boxInner:SetColorTexture(DISC[1], DISC[2], DISC[3], 1)
     end
     if yPortrait then
         -- In a head made tall for the models, a class icon sits in the middle.

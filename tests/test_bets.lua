@@ -94,7 +94,7 @@ local run = Enter(9101, "Bet Keep")
 check(run and not card:IsShown(), "alone in a dungeon: no card")
 TEXTLOG = {}
 Join(bryn)
-check(card:IsShown() and Names() == "Mira Bryn" and Said("Who's the lucky bastard?") and Said("Calls close at the first roll."),
+check(card:IsShown() and Names() == "Mira Bryn" and Said("Who's the lucky bastard?") and Said("Calls close at the first roll, green item or boss."),
       "a second player: the card opens, you first, with a call to make")
 Join(bryn, cole)
 check(Names() == "Mira Bryn Cole", "players are added as they join")

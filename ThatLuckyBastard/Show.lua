@@ -472,7 +472,7 @@ local function Paper(s)
     end
 
     -- A run still going: nobody has walked out of it yet.
-    local going = s == ns.db.active
+    local going = ns.InProgress(s) -- a run left is over, here as in the awards
 
     local doc = { stories = {} }
     -- "The Deadmines Gazette", not "The The Deadmines Gazette".
@@ -486,14 +486,14 @@ local function Paper(s)
     if star then
         local heads = STORIES[awards[star.name].key].heads
         starHead = choose(#heads)
-        doc.headline = ("%s: %s"):format(ns.DisplayName(star.name):upper(), heads[starHead])
+        doc.headline = ("%s: %s"):format(ns.Upper(ns.DisplayName(star.name)), heads[starHead])
     elseif top and top.market > 0 then
         local heads = { "%s WALKS OUT OF %s THE RICHEST", "%s TOPS THE LOOT TABLE IN %s" }
         local head = pick(heads)
         if going then head = heads[2] end
-        doc.headline = head:format(ns.DisplayName(top.name):upper(), place:upper())
+        doc.headline = head:format(ns.Upper(ns.DisplayName(top.name)), ns.Upper(place))
     else
-        doc.headline = ("QUIET DAY IN %s: NOBODY GETS ANYTHING"):format(place:upper())
+        doc.headline = ("QUIET DAY IN %s: NOBODY GETS ANYTHING"):format(ns.Upper(place))
     end
 
     local duration = ns.RunDuration(s)

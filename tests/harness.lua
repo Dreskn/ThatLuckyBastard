@@ -383,9 +383,11 @@ GOLD_AMOUNT, SILVER_AMOUNT, COPPER_AMOUNT = "%d Gold", "%d Silver", "%d Copper"
 -- Loading and driving the addon
 ----------------------------------------------------------------------
 NS = {}
+ADDON_FILES = {} -- each file's chunk, in load order, for HardReload
 function LoadAddonFile(path, source)
     local chunk, err = loadstring(source, "@" .. path)
     if not chunk then error(err, 0) end
+    ADDON_FILES[#ADDON_FILES + 1] = chunk
     chunk("ThatLuckyBastard", NS)
 end
 
@@ -430,6 +432,22 @@ function Reload()
     Fire("ADDON_LOADED", "ThatLuckyBastard")
     Fire("PLAYER_LOGIN")
     return ThatLuckyBastardDB
+end
+
+-- A /reload as the game does it: the addon's files run again from the
+-- top, with a new private table and new frames, from what was saved;
+-- the old frames hear no more events and pending timers are dropped.
+-- Returns the saved data as loaded, and the new NS (tests must use both).
+function HardReload()
+    Fire("PLAYER_LOGOUT")
+    for _, w in ipairs(FRAMES) do w.__events = nil end
+    FRAMES, TIMERS = {}, {}
+    NS = {}
+    ThatLuckyBastardDB = Saved(SAVED, "saved")
+    for _, chunk in ipairs(ADDON_FILES) do chunk("ThatLuckyBastard", NS) end
+    Fire("ADDON_LOADED", "ThatLuckyBastard")
+    Fire("PLAYER_LOGIN")
+    return ThatLuckyBastardDB, NS
 end
 
 function Loot(text) Fire("CHAT_MSG_LOOT", text) end

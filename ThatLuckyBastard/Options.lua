@@ -51,8 +51,11 @@ local why = {}
 function why.modern()
     return ns.ThemeName() ~= "modern" and "Modern theme only." or nil
 end
+-- Mini mode's cards show none of what the Breakdown options choose, but
+-- the list its arrow opens past five players shows all of it: so nothing
+-- is greyed for Mini.
 function why.notMini()
-    return IsMini() and "Not in the Mini layout." or nil
+    return nil
 end
 function why.columns()
     return (not Opt().useColumns or Opt().mini) and "Columns layout only." or nil
@@ -60,8 +63,9 @@ end
 function why.icons()
     return ns.ThemeName() == "receipt" and "A receipt prints no icons." or why.notMini()
 end
+-- The list always draws the bar (flat themes): the option is the columns'.
 function why.bar()
-    return ns.ThemeName() == "classic" and "Not in the Classic theme." or why.notMini()
+    return ns.ThemeName() == "classic" and "Not in the Classic theme." or why.columns()
 end
 function why.vendor()
     return Opt().valueMode == "vendor" and "Prices are vendor prices already." or why.notMini()
@@ -84,8 +88,17 @@ end
 -- Without the race, the awards come up one by one: the sounds and the
 -- screenshot go with either.
 function why.reveal()
+    if why.columns() then return "Needs the Columns layout (Breakdown)." end
     local x = Opt()
-    return not ((x.race and not why.race()) or x.showAwards) and "Awards and Race are off." or nil
+    if (x.race and not why.race()) or x.showAwards then return nil end
+    return x.race and "Awards are off; Race needs Podium order." or "Awards and Race are off."
+end
+-- The bench's award and picture, with no awards or no pictures.
+function why.benchAward()
+    return why.columns() or why.awards()
+end
+function why.benchPicture()
+    return why.columns() or (Opt().portrait == "none" and "Picture is None (above).") or nil
 end
 function why.awards()
     return not Opt().showAwards and "Awards are off (End of run)." or nil
@@ -571,8 +584,8 @@ do
     -- each of them shows there besides their name.
     Section(p, "Bench", "Players past the fifth, under the columns.")
     Boxes(p, {
-        { "Picture", "benchPicture", "As Picture above says.", why.columns },
-        { "Award", "benchAward", nil, why.columns },
+        { "Picture", "benchPicture", "As Picture above says.", why.benchPicture },
+        { "Award", "benchAward", nil, why.benchAward },
         { "Gold", "benchValue", "Their loot value.", why.columns },
     })
 
@@ -680,7 +693,7 @@ do
     Boxes(p, { { "Familiar face", "familiar", "Someone you've run with joins your group." } })
 
     Section(p, "Bets")
-    Boxes(p, { { "Bets", "bets", "Call the lucky bastard as each run starts. Calls close at the first roll." } })
+    Boxes(p, { { "Bets", "bets", "Call the lucky bastard as each run starts. Calls close at the first roll, green item or boss." } })
 end
 
 ----------------------------------------------------------------------
@@ -712,7 +725,8 @@ do
         local s = ns.ViewedRun and ns.ViewedRun()
         if s then ns.ShowWindow(true, s) end
     end, "The reveal again, for the run on show. Same as /tlb race.")
-    live[#live + 1] = function() replay:SetOn((ns.ViewedRun and ns.ViewedRun()) ~= nil) end
+    -- Nothing to replay in the list or in mini mode, or with neither awards nor race.
+    live[#live + 1] = function() replay:SetOn((ns.ViewedRun and ns.ViewedRun()) ~= nil and not why.reveal()) end
 end
 
 ----------------------------------------------------------------------
@@ -796,7 +810,7 @@ end
 local function RunsOver(limit)
     local own = 0
     for _, s in ipairs(ns.db.history) do
-        if not s.pinned then own = own + 1 end
+        if not ns.RunField(s, "pinned") then own = own + 1 end
     end
     return math.max(own - limit, 0) + math.max(#ns.db.shared - limit, 0)
 end
@@ -863,7 +877,7 @@ do
     live[#live + 1] = function()
         local runs, pinned = #ns.db.history, 0
         for _, s in ipairs(ns.db.history) do
-            if s.pinned then pinned = pinned + 1 end
+            if ns.RunField(s, "pinned") then pinned = pinned + 1 end
         end
         local text = ("You have %d run%s"):format(runs, runs == 1 and "" or "s")
         if pinned > 0 then text = text .. (" (%d pinned)"):format(pinned) end

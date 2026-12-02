@@ -359,7 +359,7 @@ check(titled(another) and shows("Nothing has been rolled for in this run."),
 TEXTLOG = {}
 check(click("Numbers") and shows("Export this run"), "its Numbers tab")
 TEXTLOG = {}
-check(click("Timeline") and shows("Running totals."), "and back to the Timeline")
+check(click("Timeline") and shows("Running totals, items only."), "and back to the Timeline")
 local function within(w, root)
     while w do
         if w == root then return true end

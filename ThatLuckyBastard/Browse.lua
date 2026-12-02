@@ -101,7 +101,7 @@ PAGES.dungeons = {
                     avgTime and ns.Duration(math.floor(avgTime)) or "-",
                     perHour and ns.Money(perHour) or "-",
                     minePerHour and ns.Money(minePerHour) or "-",
-                    fair and ("%d / 100"):format(fair + 0.5) or "-",
+                    fair and ("%d"):format(fair + 0.5) or "-",
                 },
                 keys = { rec.name or "?", rec.runs or 0, rec.sumGroup / runs, rec.sumMine / runs,
                          avgTime, perHour, minePerHour, fair },

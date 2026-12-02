@@ -202,8 +202,8 @@ WORLD.inInstance = false
 Fire("PLAYER_ENTERING_WORLD", false, false)
 SlashCmdList.THATLUCKYBASTARD("stop")
 pal = db.people["Old Pal"]
-check(pal.runs == 1 and pal.value > 0 and pal.value < 100000 and pal.mine and pal.mine > 0,
-      "both totals start again from this run, so they cover the same runs")
+check(pal.runs == 5 and pal.value > 0 and pal.value < 100000 and pal.mine and pal.mine > 0,
+      "both totals start again from this run, so they cover the same runs; the runs together go on")
 
 print("-- a farm together counts apart")
 local value = pal.value
@@ -213,7 +213,7 @@ Fire("GROUP_ROSTER_UPDATE")
 Loot(("%s receives loot: %s."):format("Old Pal", ItemLink(101, "Blue Thing", 3)))
 NOW = NOW + 300
 SlashCmdList.THATLUCKYBASTARD("stop")
-check(pal.farms == 1 and pal.runs == 1 and pal.value == value and pal.last == db.history[1].startedAt,
+check(pal.farms == 1 and pal.runs == 5 and pal.value == value and pal.last == db.history[1].startedAt,
       "a farm adds to their farms, not to their runs or loot, and is the last time you met")
 TEXTLOG = {}
 ns.ShowBrowse("regulars")

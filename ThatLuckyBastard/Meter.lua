@@ -66,9 +66,12 @@ local function Count()
     return n
 end
 
--- The run to show: the one in progress, else the main window's.
+-- The run to show: the one in progress, else the main window's (a run
+-- you have left is over, and the meter follows the window again).
 local function MeterRun()
-    return ns.db.active or ns.ViewedRun()
+    local s = ns.db.active
+    if s and (s.manual or not s.leftAt) then return s end
+    return ns.ViewedRun()
 end
 
 ----------------------------------------------------------------------
@@ -271,9 +274,9 @@ function Draw()
         r.pct = sum.market > 0 and (math.floor(p.market / sum.market * 100 + 0.5) .. "%") or ""
         Paint(r, theme, o)
         local name = ns.DisplayName(p.name)
-        if paper then name = name:upper() end
+        if paper then name = ns.Upper(name) end
         name = ns.BetMark(s, p.name) .. name -- a star beside your call
-        r.rank:SetText(i)
+        r.rank:SetText(p.place or i) -- the same loot, the same place
         r.label:SetText(name .. ((r.won and o.meterAward) and ("  " .. stamp .. r.won.title .. "|r") or ""))
         r.value:SetText(ns.MoneyPlain(p.market))
         r.share:SetText(r.pct)

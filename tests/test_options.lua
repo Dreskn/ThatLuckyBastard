@@ -220,8 +220,9 @@ check(greyed("Race") and tip("Race"):find("Needs the Columns layout (Breakdown).
 check(greyed("Picture") and greyed("Gold"), "nor the bench, which follows the columns")
 click("Columns")
 check(not greyed("Race") and not greyed("Picture"), "which are back with them")
--- Mini mode keeps the player, their total and their award: what is about
--- the rest does nothing while it is on.
+-- Mini mode keeps the player, their total and their award; past five
+-- players its arrow opens the list, where the rest applies: only what is
+-- the columns' own is greyed out.
 local rest = { "Share", "Share bar", "Vendor total", "Value", "Icons", "Group by category", "Line up",
                "Picture", "Award", "Gold", "Run total", "Run stats" }
 local function Greyed()
@@ -233,16 +234,18 @@ local function Greyed()
 end
 check(not ticked("Mini") and Greyed() == 0, "Mini is not the layout to begin with, and nothing is greyed out for it")
 click("Mini")
-check(o.mini == true and o.useColumns == true and ticked("Mini") and not ticked("Columns") and Greyed() == #rest,
-      "chosen, it is the columns' mini mode; the " .. #rest .. " options about what it leaves out are greyed out ("
+check(o.mini == true and o.useColumns == true and ticked("Mini") and not ticked("Columns") and Greyed() == 5
+      and greyed("Share bar") and greyed("Line up") and greyed("Picture") and not greyed("Run total")
+      and not greyed("Share") and not greyed("Icons"),
+      "chosen, it is the columns' mini mode; the columns' own five are greyed out, what its list uses is not ("
       .. Greyed() .. ")")
-check(tip("Run total"):find("Not in the Mini layout.", 1, true) ~= nil, "saying why")
+check(tip("Line up"):find("Columns layout only.", 1, true) ~= nil, "saying why")
 check(not greyed("Podium") and not greyed("2D") and not greyed("Game"),
       "those about the players and their order are not")
 check(greyed("Race"), "the race is, which takes columns")
 click("List")
-check(Greyed() == 4 and greyed("Line up") and greyed("Picture") and o.mini == false,
-      "in the list they count again, but for lining items up and the bench")
+check(Greyed() == 5 and greyed("Line up") and greyed("Picture") and greyed("Share bar") and o.mini == false,
+      "in the list they count again, but for lining items up, the bench and the share bar (the list always has it)")
 click("Columns")
 check(o.mini == false and Greyed() == 0 and not greyed("Race"), "and in the columns, everything is back")
 check(not greyed("Share bar"), "the share bar works in Modern")

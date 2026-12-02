@@ -270,6 +270,7 @@ function ns.ShowItemMenu(s, e)
     if not owner then return end
     if not (menu:IsShown() and entry == real) then open = real.split ~= nil end
     run, entry, looter = s, real, owner
+    menu.mini = ns.db.options.mini -- the layout it was opened in (see below)
     Build()
     local x, y = GetCursorPosition()
     local scale = menu:GetEffectiveScale()
@@ -289,7 +290,9 @@ end
 -- run (deleted, or no longer the one on show).
 ns.OnRerender(function()
     if not menu:IsShown() then return end
-    if not (ThatLuckyBastardFrame and ThatLuckyBastardFrame:IsShown()) or run ~= ns.ViewedRun() then
+    -- Mini mode switched on or off: the row it was opened on is gone.
+    if not (ThatLuckyBastardFrame and ThatLuckyBastardFrame:IsShown()) or run ~= ns.ViewedRun()
+            or menu.mini ~= ns.db.options.mini then
         menu:Hide()
         return
     end
