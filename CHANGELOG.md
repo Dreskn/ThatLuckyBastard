@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.2
+
+### Changes
+
+- Faster login and logout.
+- Share big raids, and send a link to several players at once.
+
+### Fixes
+
+- Farm gold per hour now leaves out dungeons and time in town.
+- Over 80 bug fixes, and more.
+
 ## 0.9.1
 
 ### New
