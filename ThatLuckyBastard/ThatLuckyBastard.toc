@@ -10,6 +10,7 @@
 ## X-Wago-ID: QKyqW5K7
 
 Core.lua
+Demo.lua
 Data.lua
 UI.lua
 Receipt.lua
@@ -34,4 +35,7 @@ Farm.lua
 Bets.lua
 Coins.lua
 Options.lua
+News.lua
+Welcome.lua
+Help.lua
 Minimap.lua

@@ -589,8 +589,40 @@ end
 -- and Receipt themes; Classic's is the game's own.
 local scaledWindows, appliedScale = {}, nil
 local slimBars = {} -- the windows with one, by their skins: { h = its height, on = the frame its title is on }
+-- Where each window starts and how big (w.home), noted once every file
+-- has placed its own (ns.RememberHomes, as the saved data loads), for
+-- ns.ResetWindows: /tlb reset windows, for one dragged off the screen.
+local homes = { f }
+function ns.RegisterHome(w) homes[#homes + 1] = w end
+function ns.RememberHomes()
+    for _, w in ipairs(homes) do
+        if not w.home then
+            local point, _, relPoint, x, y = w:GetPoint(1)
+            w.home = { point, relPoint, x, y, w:GetWidth(), w:GetHeight() }
+        end
+    end
+end
+function ns.ResetWindows()
+    local db = ns.db
+    db.window, db.betCard = nil, nil
+    for _, saved in ipairs({ db.meter or {}, db.farmStrip or {} }) do
+        saved.point, saved.relPoint, saved.x, saved.y, saved.w, saved.h = nil, nil, nil, nil, nil, nil
+    end
+    for _, w in ipairs(homes) do
+        local h = w.home
+        if h and type(h[1]) == "string" then
+            w.full = nil -- the size mini mode set aside
+            w:ClearAllPoints()
+            w:SetPoint(h[1], UIParent, h[2] or h[1], h[3] or 0, h[4] or 0)
+            if w.HomeSize then w:SetSize(w.HomeSize()) else w:SetSize(h[5], h[6]) end
+        end
+    end
+    ns.Rerender()
+end
+
 function ns.MakeWindow(name, width, height, strata, closeOnEscape, fixedSize, barH)
     local w = CreateFrame("Frame", name, UIParent)
+    ns.RegisterHome(w)
     if not fixedSize then
         scaledWindows[#scaledWindows + 1] = w
         if appliedScale then w:SetScale(appliedScale) end
@@ -776,6 +808,8 @@ local function RowOnClick(self, button)
     if line.player then
         expanded[line.player] = not expanded[line.player] or nil
         Render()
+    elseif line.demo then
+        ns.ShowDemo(true) -- the empty window's "See an example run"
     elseif line.link and IsModifiedClick("CHATLINK") then
         local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
         if insert then insert(line.link) end
@@ -1672,6 +1706,7 @@ function Render()
         Breakdown.ink = paper
         RenderList(sum and BuildLines(sum, awards, insights) or {
             { indent = 4, wide = true, label = "No run recorded yet. Enter a dungeon, or start a farm (shift-click the minimap button)." },
+            { indent = 4, wide = true, demo = true, label = ns.ACCENT_HEX .. "See an example run|r" },
         }, showVendor, showShare, top)
         Breakdown.ink = false
     end

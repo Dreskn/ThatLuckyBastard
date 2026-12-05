@@ -44,7 +44,7 @@ A run starts when you enter a dungeon, and the window opens when you leave it al
 | `/tlb options` | Open the options |
 | `/tlb help` | List every command |
 
-The minimap button does the same: left-click for the window, right-click for the options.
+The minimap button does the same: left-click for the window, right-click for a menu.
 
 ## Good to know
 

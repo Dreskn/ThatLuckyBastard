@@ -1,0 +1,14 @@
+<Bindings>
+	<Binding name="THATLUCKYBASTARD_WINDOW" header="THATLUCKYBASTARD" category="ADDONS">
+		ThatLuckyBastard_Key("window")
+	</Binding>
+	<Binding name="THATLUCKYBASTARD_METER" category="ADDONS">
+		ThatLuckyBastard_Key("meter")
+	</Binding>
+	<Binding name="THATLUCKYBASTARD_FARM" category="ADDONS">
+		ThatLuckyBastard_Key("farm")
+	</Binding>
+	<Binding name="THATLUCKYBASTARD_FARMGO" category="ADDONS">
+		ThatLuckyBastard_Key("farmgo")
+	</Binding>
+</Bindings>

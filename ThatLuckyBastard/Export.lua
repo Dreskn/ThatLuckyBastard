@@ -68,6 +68,18 @@ function ns.ShowExport(kind, s)
     box:HighlightText()
 end
 
+-- Any text to copy (the report): `label` in the title, `note` over the box.
+function ns.ShowText(label, text, note)
+    title:SetText(ns.Title(label))
+    hint:SetText(note or "")
+    ApplyTheme()
+    ex:Show()
+    ex:Raise()
+    box:SetText(text)
+    box:SetFocus()
+    box:HighlightText()
+end
+
 ns.OnRerender(function()
     if ex:IsShown() then ApplyTheme() end
 end)

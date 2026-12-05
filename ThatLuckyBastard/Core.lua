@@ -86,6 +86,7 @@ function ns.Upper(text)
 end
 
 ns.OPTION_DEFAULTS = {
+    hints = true,        -- a notice the first time something matters (ns.Hint)
     portrait = "3d",     -- "3d", "2d", "class" or "none"
     showVendor = true,   -- vendor value under each player
     showShare = true,    -- share of the run and over/under an equal split
@@ -830,7 +831,10 @@ local function FinalizeSession(s, ordered)
         -- Records and regulars are extras: a fault there must never cost
         -- the run itself, which is already safely in the history.
         local ok, err = pcall(AtDefaults, CommitRun, s)
-        if not ok then Print("could not update records: " .. tostring(err)) end
+        if not ok then
+            ns.lastError = err -- for the report (Help.lua)
+            Print("could not update records: " .. tostring(err))
+        end
         if ns.BetScore then pcall(ns.BetScore, s) end
         StripRun(s)
     end
@@ -957,6 +961,7 @@ local function ShowRunEnd(s)
     ns.SetFresh(not s.manual and s or nil) -- a farm has no reveal (/tlb race still plays one)
     if db.options.popupLeave then ns.ShowWindow(not s.manual, s) else ns.Refresh() end
     if ns.BetResult then ns.BetResult(s) end
+    if not s.manual and ns.RunEndHint then ns.RunEndHint() end -- a hint, the first few times
     if not s.streakShown then
         pcall(ns.StreakNotice, s)
         -- Only the run in progress can be left again: a closed one keeps no note.
@@ -1219,6 +1224,7 @@ function ns.StartFarm()
     NewSession(GetRealZoneText() or "Farm", nil, true, (db.farmStrip or {}).solo)
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if map and not issecret(map) then db.active.zone = map end
+    if ns.Hint then ns.Hint("farm", "Farm tracker", "Pause when you go to town. Stop shows the farm.") end
     ns.Refresh()
     return true
 end
@@ -3307,8 +3313,21 @@ local handlers = {}
 
 function handlers.ADDON_LOADED(name)
     if name ~= ADDON then return end
+    -- No saved data at all: a first install, greeted by the welcome
+    -- (Welcome.lua) and spared the news. Data from before there were
+    -- news counts as the last version without any.
+    local first = ThatLuckyBastardDB == nil
     ThatLuckyBastardDB = ThatLuckyBastardDB or {}
     db = ThatLuckyBastardDB
+    if first then
+        db.welcomeDue, db.seenVersion = true, ns.VERSION
+    elseif db.seenVersion == nil then
+        db.seenVersion = "0.9.2"
+    elseif ns.VersionNumber(db.seenVersion) > ns.VersionNumber(ns.VERSION) then
+        -- News read on a version later than this one (an older version put
+        -- back): the next ones still have to show.
+        db.seenVersion = ns.VERSION
+    end
     db.history = db.history or {}
     db.shared = db.shared or {}   -- runs other players shared with you (Code.lua)
     -- Finished runs are saved packed, one code each (Code.lua): from here
@@ -3370,6 +3389,7 @@ function handlers.ADDON_LOADED(name)
     if accent ~= "class" and accent ~= "custom" then db.options.accent = "teal" end
     ns.db = db
     ns.ApplyAccent()
+    if ns.RememberHomes then ns.RememberHomes() end -- where each window starts, for /tlb reset windows
 end
 
 -- Once, when the version that keeps your side arrives: each player's total
@@ -3833,7 +3853,7 @@ SLASH_THATLUCKYBASTARD1 = "/tlb"
 SlashCmdList.THATLUCKYBASTARD = function(msg)
     local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(%S*)")
     if cmd == "" or cmd == "show" then
-        ns.ToggleWindow()
+        ns.OpenByHand() -- with the news, when there are some (News.lua)
     elseif cmd == "options" or cmd == "config" then
         ns.ToggleOptions()
     elseif cmd == "search" then
@@ -3857,6 +3877,21 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         end
     elseif cmd == "analysis" or cmd == "timeline" or cmd == "rolls" or cmd == "numbers" then
         ns.ShowAnalysis(cmd ~= "analysis" and cmd or nil, ns.ViewedRun())
+    elseif cmd == "news" then
+        ns.ShowNews(true)
+    elseif cmd == "welcome" then
+        ns.ShowWelcome()
+    elseif cmd == "example" or cmd == "demo" then
+        ns.ShowDemo(true)
+    elseif cmd == "report" then
+        ns.ShowReport()
+    elseif cmd == "reset" then
+        if arg == "windows" then
+            ns.ResetWindows()
+            Print("Windows back to where they started.")
+        else
+            Print("/tlb reset windows - every window back to where and how big it was at first")
+        end
     elseif cmd == "export" then
         if arg ~= "all" and not ns.ViewedRun() then
             Print("No run to export yet.")
@@ -3933,6 +3968,8 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         Print("/tlb start, /tlb stop - start or stop a farm")
         Print("/tlb theme modern, classic or receipt")
         Print("/tlb capture - record raw loot messages, for troubleshooting")
+        Print("/tlb news, /tlb welcome, /tlb example - what's new, the welcome, an example run")
+        Print("/tlb reset windows, /tlb report - windows back in place; your settings as text for a bug report")
     end
 end
 
@@ -4053,13 +4090,15 @@ ThatLuckyBastard = {
         ns.exampleRuns[#ns.exampleRuns + 1] = s
         local loot, ids = def.loot or {}, {}
         for _, l in ipairs(loot) do ids[l[3]] = true end
-        -- Wait a moment so price addons have finished loading their data.
-        C_Timer.After(3, function()
+        -- Wait a moment so price addons have finished loading their data
+        -- (`soon`: asked for long after login, the built-in example run).
+        C_Timer.After(def.soon and 0 or 3, function()
             LoadItems(ids, function(links) BuildExample(s, loot, links) end)
         end)
+        return s
     end,
 }
 
 function ThatLuckyBastard_OnAddonCompartmentClick()
-    ns.ToggleWindow()
+    ns.OpenByHand() -- with the news, when there are some (News.lua)
 end

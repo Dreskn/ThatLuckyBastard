@@ -97,8 +97,8 @@ check(ThatLuckyBastardOptionsFrame:IsShown() and ThatLuckyBastardFrame:IsShown()
 print("-- pages and wording")
 local names = {}
 for i, p in ipairs(ns.OPTION_PAGES) do names[i] = p.name end
-check(table.concat(names, ", ") == "Look, Breakdown, Meter, Loot, During a run, End of run, Tooltips, Share, Runs",
-      "nine pages, named after what you see: " .. table.concat(names, ", "))
+check(table.concat(names, ", ") == "Basics, Look, Breakdown, Meter, Loot, During a run, End of run, Tooltips, Share, Runs, About",
+      "Basics first, nine pages named after what you see, About last: " .. table.concat(names, ", "))
 local navsFound = true
 for _, name in ipairs(names) do navsFound = navsFound and nav(name) ~= nil end
 check(navsFound and nav("While you play") == nil and nav("General") == nil and nav("Window") == nil,
@@ -108,7 +108,8 @@ check(navsFound and nav("While you play") == nil and nav("General") == nil and n
 -- the Share window's own choice.
 local home, twice, unplaced = {}, {}, {}
 for _, p in ipairs(ns.OPTION_PAGES) do
-    for _, key in ipairs(p.keys) do
+    -- (Basics gathers copies of options that live on the other pages.)
+    for _, key in ipairs(p.name ~= "Basics" and p.keys or {}) do
         if home[key] then twice[#twice + 1] = key end
         home[key] = p.name
     end

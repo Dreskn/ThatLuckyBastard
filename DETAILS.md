@@ -130,8 +130,24 @@ A run starts automatically when you enter a dungeon (and raids, if enabled). The
 | `/tlb delete` | Delete the run on show (asks first; not for a pinned run) |
 | `/tlb clear` | Delete all runs except pinned ones, those shared with you included (asks first, saying how many) |
 | `/tlb capture` | Record raw loot and roll messages, for troubleshooting |
+| `/tlb news` | What's new, again |
+| `/tlb welcome` | The first-install welcome, again |
+| `/tlb example` | An example run, made up, with its race |
+| `/tlb reset windows` | Every window back to where and how big it was at first |
+| `/tlb report` | Your version and settings as text, to copy into a bug report |
 
-The minimap button does the same: left-click for the window, right-click for the options, shift-click for the farm tracker, drag to move it.
+The minimap button does the same: left-click for the window, right-click for a menu (the breakdown, the meter, the farm tracker, Statistics, Options, What's new), shift-click for the farm tracker, drag to move it.
+
+**Keys:** the game's key bindings list That Lucky Bastard under AddOns: the breakdown window, the meter, the farm tracker, and one key that starts, pauses and resumes a farm.
+
+### Welcome, news and hints
+
+- **Welcome:** the first time the addon is installed, a few seconds after you log in (never in a fight or inside a dungeon), a window of four short pages: what the addon does, with an example run to watch; the theme and the layout, shown live on that run; what opens, shows or sounds by itself; and where to find everything. Skip, Done or the cross end it for good. `/tlb welcome` and Options › About bring it back.
+- **What's new:** after an update that has something to show, a dot sits on the minimap button, and the first time you open the window yourself (the button, `/tlb`, a key; not in a fight, not during a run) a window lists what changed, version by version, with a button beside the items that have something to open. It follows your theme. A version of fixes alone brings no list. If you skipped versions you get the last three in one. `/tlb news` and Options › About show it again.
+- **Hints:** a short notice the first time something matters, once each: after your first runs (awards, the item menu, Share, Statistics, one per run), your first farm, the first time you open the meter. None before the welcome is over. Options › About switches them off, or shows them all again.
+- **An example run** comes with the addon: The Deadmines, made up, with rolls, bosses and coins, its items valued like real loot. The welcome plays it, the empty window offers it ("See an example run"), and `/tlb example` opens it. It is never saved, counted or shared, and is gone at the next login.
+- **Report:** `/tlb report` (or Options › About) puts your version, the game's, your theme and layout, the options you changed and a few counts in a box to copy into a bug report. No player's name, item or run is in it.
+- **Reset windows:** `/tlb reset windows` (or Options › About) puts every window back where and how big it was at first, for one dragged off the screen.
 
 ### Starting a new run
 
@@ -145,7 +161,9 @@ The minimap button does the same: left-click for the window, right-click for the
 
 ## Options
 
-Nine pages, named after what they set:
+A search box sits over the list of pages: type a word and every option with it in its name or tooltip is listed, a click away. **Basics** comes first: the few choices most players make (theme, layout, what opens or sounds by itself, raids), each also on its own page, and three **presets**: Quiet (nothing opens, shows or sounds by itself), Standard (as installed) and Full show (the meter, bets, notices, hints and sounds all on). **About** comes last: the version, What's new and the welcome again, hints, Reset windows, Report, and the addon's links to copy.
+
+Between them, nine pages, named after what they set:
 
 - **Look:** the theme (Modern, the default, Classic, or Receipt: each player's loot printed on a till receipt), the Modern theme's accent colour (TLB, the addon's teal; Class, your class colour; or Custom, your own, from three sliders or the game's colour picker), the size of every window, amounts as 12g 34s (the default), 12g 34s 56c or 12g, and the minimap button.
 - **Breakdown:** the layout (Columns, List or Mini), then the window from top to bottom: the players' picture (3D model of the whole body by default, 2D portrait, class icon or none), their names (as the game shows them, full, or first name only) and their order (Podium, top looter in the middle, by default; loot, role or name, with you first if you like); each player's share, share bar and vendor total; the items' order (value or name), icons, grouping by category and lining up across columns; what the bench shows (picture, award, gold); and the bottom line (run total, run stats).
@@ -203,7 +221,7 @@ The commands changed with the name: `/fs` is now `/tlb`.
 
 ## Example data
 
-`ThatLuckyBastard_Example` is an optional test addon, found in the source repository rather than in the download. It adds three made-up runs, with rolls, boss kills and coins, so every window can be tried without running a dungeon. Its runs are never saved; disable or delete it to remove them.
+One example run comes with the addon itself (see Welcome, news and hints). `ThatLuckyBastard_Example` is an optional test addon, found in the source repository rather than in the download. It adds three made-up runs, with rolls, boss kills and coins, so every window can be tried without running a dungeon. Its runs are never saved; disable or delete it to remove them.
 
 ## Development
 

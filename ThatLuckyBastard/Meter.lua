@@ -66,6 +66,9 @@ local function Count()
     return n
 end
 
+-- How big it is to begin with, for /tlb reset windows (ns.ResetWindows).
+frame.HomeSize = function() return WIDTH, Height(ROWS) end
+
 -- The run to show: the one in progress, else the main window's (a run
 -- you have left is over, and the meter follows the window again).
 local function MeterRun()
@@ -444,6 +447,7 @@ function ns.ToggleMeter()
     if frame:IsShown() then
         frame:Hide()
     else
+        if ns.Hint then ns.Hint("meter", "Meter", "Drag it anywhere. Its padlock, bottom right, locks it.") end
         frame:Show()
         frame:Raise()
     end

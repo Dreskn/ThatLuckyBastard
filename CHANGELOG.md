@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- A welcome on first install, with an example run to watch.
+- What's new: a list of what changed after an update, with buttons to open things.
+- Options open on Basics, with presets, a search box and an About page.
+- Right-click the minimap button for a menu, and bind your own keys.
+
+### Changes
+
+- Hints the first time something matters, `/tlb reset windows`, `/tlb report`, and more.
+- Restart the game after updating.
+
 ## 0.9.2
 
 ### Changes

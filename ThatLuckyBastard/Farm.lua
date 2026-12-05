@@ -45,6 +45,7 @@ local MAX_POPS = 5
 local strip = CreateFrame("Frame", "ThatLuckyBastardFarmFrame", UIParent)
 strip:SetSize(WIDTH, HEIGHT)
 strip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -240) -- under the minimap, to begin with
+ns.RegisterHome(strip) -- for /tlb reset windows
 strip:SetFrameStrata("MEDIUM")
 strip:SetClampedToScreen(true)
 strip:SetMovable(true)

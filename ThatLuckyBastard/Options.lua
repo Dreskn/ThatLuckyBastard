@@ -32,8 +32,10 @@ local pageArea = CreateFrame("Frame", nil, ui)
 
 local pages, navs, sections, controls, choices, buttons = {}, {}, {}, {}, {}, {}
 local live = {} -- what follows the saved data, redone on every sync
+local findable = {} -- every control, for the search box: its page, its name, its tooltip
+local searching = nil -- the words typed in the search box, while there are any
 local currentPage = 1
-local navY = -6
+local navY = -34 -- under the search box
 local flat = false
 local scaleSlider, scaleValue
 local hueSliders = {} -- the custom accent's three values
@@ -153,7 +155,7 @@ local function NewPage(name, keys, gap)
     local p = CreateFrame("Frame", nil, pageArea)
     p:SetAllPoints()
     p:Hide()
-    p.name, p.keys = name, keys
+    p.name, p.keys, p.index = name, keys, index
     pages[index] = p
 
     p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -248,7 +250,9 @@ local function MakeCheck(p, x, label, get, set, tip, reason)
         Sync()
     end)
     Tip(b, label, tip, reason)
+    b.page, b.label = p.index, label
     controls[#controls + 1] = b
+    findable[#findable + 1] = b
     return b
 end
 
@@ -331,8 +335,10 @@ local function Choice(p, label, options, get, set, reason)
             Sync()
         end)
         Tip(b, label .. ": " .. opt[1], opt[3], opt[4] or reason) -- a choice may have its own reason
+        b.page, b.label = p.index, label .. ": " .. opt[1]
         c.buttons[i] = b
         controls[#controls + 1] = b
+        findable[#findable + 1] = b
     end
     choices[#choices + 1] = c
     p.y = p.y - ROW_H - 2
@@ -362,6 +368,8 @@ local function NumberBox(p, x, key, get, set, min, max, tip, reason)
         Sync()
     end)
     Tip(box, box.tipTitle, tip, reason)
+    box.page = p.index
+    findable[#findable + 1] = box
     live[#live + 1] = function()
         local off = reason and reason()
         if off then box:ClearFocus() end
@@ -395,6 +403,120 @@ local function Button(p, label, width, onClick, tip)
     buttons[#buttons + 1] = b
     p.y = p.y - ROW_H - 10
     return b
+end
+
+-- Several buttons side by side on one row: { { "Label", width, onClick, tip }, ... }.
+local function ButtonRow(p, defs)
+    local x, made = 0, {}
+    for i, def in ipairs(defs) do
+        local b = ns.MakeButton(def[1], def[2], def[3], p)
+        b:SetPoint("TOPLEFT", x, p.y - 6)
+        for _, face in ipairs({ b.tpl, b.flat }) do Tip(face, def[1], def[4]) end
+        buttons[#buttons + 1] = b
+        made[i] = b
+        x = x + def[2] + 8
+    end
+    p.y = p.y - ROW_H - 10
+    return made
+end
+
+-- Two saved switches as three layouts: mini mode is the columns' own.
+local function LayoutGet()
+    if IsMini() then return "mini" end
+    return Opt().useColumns and "columns" or "list"
+end
+local function LayoutSet(v)
+    Opt().useColumns, Opt().mini = v ~= "list", v == "mini"
+end
+
+local function Key(key)
+    return function() return Opt()[key] end, function(v) Opt()[key] = v end
+end
+
+----------------------------------------------------------------------
+-- Page: Basics. The few choices most players make, gathered: each is
+-- also on its own page, with the rest. Presets set a handful at once:
+-- what opens, shows or sounds by itself.
+----------------------------------------------------------------------
+
+local PRESET_KEYS = { "popupLeave", "ticker", "familiar", "bets", "ceremonySound", "streak", "meterOpen",
+                      "meterClose", "hints" }
+local PRESETS = {
+    quiet = {}, -- every key off
+    show = { popupLeave = true, ticker = true, familiar = true, bets = true, ceremonySound = true, streak = true,
+             meterOpen = true, meterClose = true, hints = true },
+}
+local function PresetValue(name, key)
+    if name == "standard" then return ns.OPTION_DEFAULTS[key] end
+    return PRESETS[name][key] or false
+end
+local function PresetGet()
+    for _, name in ipairs({ "quiet", "standard", "show" }) do
+        local all = true
+        for _, key in ipairs(PRESET_KEYS) do
+            if (Opt()[key] and true or false) ~= (PresetValue(name, key) and true or false) then all = false end
+        end
+        if all then return name end
+    end
+end
+local function PresetSet(name)
+    for _, key in ipairs(PRESET_KEYS) do Opt()[key] = PresetValue(name, key) end
+end
+
+-- The Basics, also the welcome's pages (Welcome.lua): each a function of
+-- the page it goes on.
+local basics = {}
+function basics.preset(p)
+    Choice(p, "Preset", {
+        { "Quiet", "quiet", "Nothing opens, shows or sounds by itself. Open the window when you want it." },
+        { "Standard", "standard", "As installed." },
+        { "Full show", "show", "Everything on: the meter, bets, notices, hints and sounds." },
+    }, PresetGet, PresetSet)
+end
+function basics.look(p)
+    Choice(p, "Theme", {
+        { "Modern", "modern", "Flat, in the addon's teal." },
+        { "Classic", "classic", "The game's own panels." },
+        { "Receipt", "receipt", "Each player's loot on a till receipt." },
+    }, ns.ThemeName, function(v) ns.db.theme = v end)
+    Choice(p, "Layout", {
+        { "Columns", "columns", "A column per player, up to five. The others sit on the bench." },
+        { "List", "list", "A line per player." },
+        { "Mini", "mini", "A small window: a card per player with picture, name, award and total." },
+    }, LayoutGet, LayoutSet)
+end
+function basics.after(p)
+    Boxes(p, {
+        { "Open breakdown", "popupLeave", "The breakdown window opens as you leave a dungeon alive." },
+        { "Race", "race", "The loot falls in, each item as big as its worth, the three best last.", why.race },
+        { "Sounds", "ceremonySound", "While the awards come up.", why.reveal },
+    })
+end
+function basics.during(p)
+    Boxes(p, {
+        { "Valuable loot", "ticker", "A notice when anyone in the group loots something valuable." },
+        { "Bets", "bets", "Call the lucky bastard as each run starts." },
+        { "Open the meter", "meterOpen", "The meter opens as a run starts." },
+    })
+end
+function basics.runs(p)
+    Boxes(p, { { "Raids", "trackRaids", "Raids count as runs too." } })
+end
+
+do
+    local p = NewPage("Basics", { "theme", "useColumns", "mini", "popupLeave", "race", "ceremonySound", "ticker",
+                                  "bets", "meterOpen", "trackRaids", "familiar", "streak", "meterClose", "hints" })
+    basics.preset(p)
+    Section(p, "Look")
+    basics.look(p)
+    Section(p, "After a run")
+    basics.after(p)
+    Section(p, "During a run")
+    basics.during(p)
+    Section(p, "Runs")
+    basics.runs(p)
+    p.y = p.y - 8
+    Note(p):SetText("Everything else is on the pages on the left, or a word away in the search box.")
 end
 
 ----------------------------------------------------------------------
@@ -437,7 +559,7 @@ local function OpenPicker()
 end
 
 do
-    local p = NewPage("Look", { "theme", "accent", "accentCustom", "scale", "showSilver", "showCopper", "showMinimap" })
+    local p = NewPage("Look", { "theme", "accent", "accentCustom", "scale", "showSilver", "showCopper", "showMinimap" }, true)
 
     Section(p, "Windows", "Every window: the breakdown, the meter, statistics and the rest.")
     Choice(p, "Theme", {
@@ -507,25 +629,12 @@ do
     }, MoneyGet, MoneySet)
 
     Section(p, "Minimap")
-    Boxes(p, { { "Minimap button", "showMinimap", "Left-click: the window. Right-click: the options." } })
+    Boxes(p, { { "Minimap button", "showMinimap", "Left-click: the window. Right-click: a menu. Shift-click: the farm tracker." } })
 end
 
 ----------------------------------------------------------------------
 -- Page: Breakdown
 ----------------------------------------------------------------------
-
--- Two saved switches as three layouts: mini mode is the columns' own.
-local function LayoutGet()
-    if IsMini() then return "mini" end
-    return Opt().useColumns and "columns" or "list"
-end
-local function LayoutSet(v)
-    Opt().useColumns, Opt().mini = v ~= "list", v == "mini"
-end
-
-local function Key(key)
-    return function() return Opt()[key] end, function(v) Opt()[key] = v end
-end
 
 do
     local p = NewPage("Breakdown", { "useColumns", "mini", "portrait", "nameStyle", "sortPlayers", "selfFirst",
@@ -886,7 +995,183 @@ do
     end
 end
 
+----------------------------------------------------------------------
+-- Page: About. The version, the news and the welcome again, hints, and
+-- what helps when something is wrong.
+----------------------------------------------------------------------
+
+-- A line of text to copy: a link the game cannot open.
+local function CopyLine(p, label, text)
+    RowLabel(p, label)
+    local box = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+    box:SetSize(300, 20)
+    box:SetPoint("TOPLEFT", ROW_X + 6, p.y - 1)
+    box:SetAutoFocus(false)
+    box:SetText(text)
+    box:SetCursorPosition(0)
+    box:SetScript("OnEditFocusGained", box.HighlightText)
+    box:SetScript("OnTextChanged", function(self, user)
+        if user then
+            self:SetText(text)
+            self:HighlightText()
+        end
+    end)
+    box:SetScript("OnEscapePressed", box.ClearFocus)
+    box:SetScript("OnEnterPressed", box.ClearFocus)
+    Tip(box, label, "Click, then Ctrl+C to copy.")
+    p.y = p.y - ROW_H - 2
+    return box
+end
+
+do
+    local p = NewPage("About", { "hints" }, true)
+    local version = Note(p)
+    live[#live + 1] = function() version:SetText(ns.NAME .. " " .. (ns.VERSION or "")) end
+
+    Section(p, "News")
+    ButtonRow(p, {
+        { "What's new", 110, function() ns.ShowNews(true) end, "What changed in the last versions." },
+        { "Welcome", 110, function() ns.ShowWelcome() end, "The first-install welcome again." },
+    })
+
+    Section(p, "Hints", "A hint the first time something matters. Each shows once.")
+    Boxes(p, { { "Hints", "hints", "A short notice the first time something matters." } })
+    ButtonRow(p, { { "Show them again", 130, function()
+        ns.db.hints = nil
+        Sync()
+    end, "Every hint shows once more." } })
+
+    Section(p, "Trouble")
+    ButtonRow(p, {
+        { "Reset windows", 130, function() ns.ResetWindows() end,
+          "Every window back to where and how big it was at first. For one dragged off the screen." },
+        { "Report", 110, function() ns.ShowReport() end,
+          "Your version and settings as text, to copy into a bug report. No player names in it." },
+    })
+
+    Section(p, "Links")
+    CopyLine(p, "CurseForge", "https://www.curseforge.com/wow/addons/that-lucky-bastard")
+    CopyLine(p, "GitHub", "https://github.com/Dreskn/ThatLuckyBastard")
+end
+
 ns.OPTION_PAGES = pages -- for the tests: each page's name and keys
+
+-- For the welcome (Welcome.lua): the same controls on its own pages, kept
+-- in step by the same Sync.
+ns.OptionKit = { Section = Section, Note = Note, Boxes = Boxes, basics = basics, ButtonRow = ButtonRow,
+                 Sync = function() Sync() end }
+
+----------------------------------------------------------------------
+-- Search: a word typed over the list of pages finds every option whose
+-- name or tooltip has it. A click on one opens its page and marks it.
+----------------------------------------------------------------------
+
+local RESULTS = 14
+local searchBox = CreateFrame("EditBox", nil, sidebar, "InputBoxTemplate")
+searchBox:SetSize(SIDEBAR_W - 22, 20)
+searchBox:SetPoint("TOPLEFT", 14, -6)
+searchBox:SetAutoFocus(false)
+searchBox:SetMaxLetters(30)
+searchBox.hint = searchBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+searchBox.hint:SetPoint("LEFT", 2, 0)
+searchBox.hint:SetText("Search")
+
+local results = CreateFrame("Frame", nil, pageArea)
+results:SetAllPoints()
+results:Hide()
+results.title = results:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+results.title:SetPoint("TOPLEFT")
+results.none = results:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+results.none:SetPoint("TOPLEFT", 4, -34)
+results.none:SetText("No option has that word.")
+results.rows = {}
+
+-- Marks the control a result led to, for a moment.
+local spot = CreateFrame("Frame", nil, pageArea)
+spot.bg = spot:CreateTexture(nil, "BACKGROUND")
+spot.bg:SetAllPoints()
+spot:Hide()
+local function Mark(w)
+    local a = ns.ThemeAccent()
+    spot.bg:SetColorTexture(a[1], a[2], a[3], 0.25)
+    spot:SetParent(pages[w.page])
+    spot:ClearAllPoints()
+    spot:SetPoint("TOPLEFT", w, -4, 2)
+    spot:SetPoint("BOTTOMRIGHT", w, 4, -2)
+    spot:Show()
+    spot.token = (spot.token or 0) + 1
+    local token = spot.token
+    C_Timer.After(2, function()
+        if spot.token == token then spot:Hide() end
+    end)
+end
+
+for i = 1, RESULTS do
+    local r = CreateFrame("Button", nil, results)
+    r:SetHeight(ROW_H)
+    r:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROW_H)
+    r:SetPoint("TOPRIGHT", 0, -30 - (i - 1) * ROW_H)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.06)
+    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetPoint("LEFT", 4, 0)
+    r.where = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.where:SetPoint("RIGHT", -4, 0)
+    r:SetScript("OnClick", function(self)
+        local w = self.found
+        searchBox:SetText("")
+        searchBox:ClearFocus()
+        ShowPage(w.page)
+        Mark(w)
+    end)
+    results.rows[i] = r
+end
+
+-- The options that have `words` in their name or tooltip, the Basics'
+-- copies left out (each is found on its own page).
+local function Find(words)
+    local found = {}
+    words = words:lower()
+    for _, w in ipairs(findable) do
+        local page = w.page and pages[w.page]
+        local name = w.label or w.tipTitle
+        if page and page.name ~= "Basics" and name then
+            local text = (name .. " " .. (w.tip or "") .. " " .. page.name):lower()
+            if text:find(words, 1, true) then found[#found + 1] = w end
+        end
+    end
+    return found
+end
+ns.FindOptions = Find -- for the tests
+
+local function DrawResults()
+    local found = searching and Find(searching) or {}
+    results.title:SetText(searching and ("Search: " .. searching) or "")
+    results.none:SetShown(#found == 0)
+    for i, r in ipairs(results.rows) do
+        local w = found[i]
+        r.found = w
+        r:SetShown(w ~= nil)
+        if w then
+            r.text:SetText(w.label or w.tipTitle)
+            r.where:SetText(pages[w.page].name)
+        end
+    end
+end
+
+searchBox:SetScript("OnTextChanged", function(self)
+    local text = (self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    searchBox.hint:SetShown(text == "")
+    searching = #text >= 2 and text or nil
+    if o:IsShown() then Sync() end
+end)
+searchBox:SetScript("OnEscapePressed", function(self)
+    self:SetText("")
+    self:ClearFocus()
+end)
+searchBox:SetScript("OnEnterPressed", searchBox.ClearFocus)
+ns.OptionSearch = searchBox -- for the tests
 
 ----------------------------------------------------------------------
 -- Defaults: this page, or every page
@@ -1015,8 +1300,11 @@ local function ApplyTheme()
     pageArea:SetPoint("BOTTOMRIGHT", -18, 12)
     for _, b in ipairs(buttons) do b:SetFlat(flat) end
 
+    results:SetShown(searching ~= nil)
+    results.title:SetTextColor(flat and 1 or GOLD[1], flat and 1 or GOLD[2], flat and 1 or GOLD[3])
+    DrawResults()
     for i, n in ipairs(navs) do
-        local selected = (i == currentPage)
+        local selected = (i == currentPage) and not searching
         n.bg:SetColorTexture(1, 1, 1, selected and 0.10 or 0)
         n.bar:SetColorTexture(hue[1], hue[2], hue[3], 1)
         n.bar:SetShown(selected)
@@ -1101,6 +1389,10 @@ end
 
 function ShowPage(index)
     currentPage = index
+    if searching then -- a page chosen: the search is over
+        searching = nil
+        searchBox:SetText("")
+    end
     MeterPreview(o:IsShown() and pages[index].preview == "meter")
     Sync()
 end
@@ -1111,6 +1403,17 @@ o:SetScript("OnHide", function() MeterPreview(false) end)
 -- Called when the theme changes from outside the panel (/tlb theme ...).
 function ns.SyncOptions()
     if o:IsShown() then Sync() end
+end
+
+-- Opens the options on the page of that name (the news' "Open Options").
+function ns.ShowOptions(pageName)
+    for i, p in ipairs(pages) do
+        if p.name == pageName then currentPage = i end
+    end
+    if not ThatLuckyBastardFrame:IsShown() then ns.ShowWindow() end
+    o:Show()
+    o:Raise()
+    ShowPage(currentPage)
 end
 
 function ns.ToggleOptions()
