@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 ### New
 
@@ -13,6 +13,10 @@
 - With both TradeSkillMaster and Auctionator, TradeSkillMaster's prices come first.
 - Options › Loot: Sync prices turns it off.
 - Restart the game after updating.
+
+### Fixes
+
+- A link clicked during a fight no longer loses the run: it waits for the fight to end.
 
 ## 0.9.5
 
