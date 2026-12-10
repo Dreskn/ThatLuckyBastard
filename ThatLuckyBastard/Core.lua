@@ -119,6 +119,9 @@ ns.OPTION_DEFAULTS = {
     cats = { epic = true, rare = true, uncommon = true, bop = true, quest = true, prof = true, other = true,
              junk = true, coins = true },
     countHidden = false,
+    -- Auction prices agreed with the group by hidden addon messages, so
+    -- everyone values an item the same (Sync.lua). Off: none sent, none taken.
+    syncPrices = true,
     valueMode = "market",   -- "market" (auction, vendor fallback) or "vendor"
     -- Auction prices as recorded when the loot dropped ("then"), or as
     -- they are today ("now"). Statistics keep what was recorded.
@@ -533,19 +536,41 @@ local function TSMPrice(link)
     return itemString and TSM_API.GetCustomPriceValue("dbmarket", itemString)
 end
 
--- Auctionator's price for a link; TradeSkillMaster's when it has none.
+-- TradeSkillMaster's price for a link; Auctionator's when it has none.
+-- (The other way round up to 0.9.5. TradeSkillMaster first is the user's
+-- call of 2026-12-10: its app keeps prices the most up to date.)
 local function AuctionPrice(link)
+    if HasTSM() then
+        local ok, price = pcall(TSMPrice, link)
+        if ok and type(price) == "number" and price > 0 then return price end
+    end
     local api = AuctionatorAPI()
     if api then
         local ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
         if ok and type(price) == "number" and price > 0 then return price end
     end
-    if HasTSM() then
-        local ok, price = pcall(TSMPrice, link)
-        if ok and type(price) == "number" and price > 0 then return price end
-    end
 end
 ns.AuctionPrice = AuctionPrice
+
+-- For the price sync (Sync.lua): the same price as AuctionPrice, and its
+-- rank among the group's (the lowest wins). 0: TradeSkillMaster's (it
+-- tells no age). 1 and up: Auctionator's, one more per day of age as it
+-- counts them (1 today, 30 at most); 31 with no age. Nil without a price.
+function ns.PriceOffer(link)
+    if HasTSM() then
+        local ok, price = pcall(TSMPrice, link)
+        if ok and type(price) == "number" and price > 0 then return price, 0 end
+    end
+    local api = AuctionatorAPI()
+    if api then
+        local ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
+        if ok and type(price) == "number" and price > 0 then
+            local aged, age = pcall(api.GetAuctionAgeByItemLink, ADDON, link)
+            if aged and type(age) == "number" and age >= 0 then return price, 1 + math.min(math.floor(age), 29) end
+            return price, 31
+        end
+    end
+end
 
 -- The auction price of today, asked of the price addon once every few
 -- minutes at most: every window values every item again each time it is
@@ -568,7 +593,7 @@ end
 -- The name of the addon(s) supplying auction prices, or nil.
 function ns.PriceSourceName()
     local auctionator, tsm = AuctionatorAPI() ~= nil, HasTSM()
-    if auctionator and tsm then return "Auctionator and TradeSkillMaster" end
+    if auctionator and tsm then return "TradeSkillMaster, then Auctionator" end
     return (auctionator and "Auctionator") or (tsm and "TradeSkillMaster") or nil
 end
 
@@ -610,6 +635,7 @@ local function ResolveItem(e)
     if item:IsItemEmpty() then return end
     item:ContinueOnItemLoad(function()
         FillItem(e)
+        if ns.SyncFilled then ns.SyncFilled(e) end -- late for its pickup: the group's price now
         ns.Refresh()
     end)
 end
@@ -767,6 +793,7 @@ local function StripRun(s)
     s.enteredAt, s.lastSeen, s.nextId = nil, nil, nil
     s.leftDead, s.summarized, s.streakShown, s.group, s.solo = nil, nil, nil, nil, nil
     s.asideAt, s.asked = nil, nil
+    if ns.SyncClose then ns.SyncClose(s) end -- the group's prices: a short note of whose stays
     for _, p in pairs(s.players) do
         p.joined, p.since = nil, nil
         for _, e in pairs(p.items) do
@@ -1512,6 +1539,7 @@ local function RecordLoot(name, rawLink, count)
     end
     if not mat then AnnounceLoot(s, name, e, count) end -- no notice for ignored copies
     if s.manual then FarmPickup(s, name, e, count) end
+    if ns.SyncPickup then ns.SyncPickup(s, e) end -- its price, agreed with the group
     s.lastSeen = time()
     ns.Refresh()
 end
@@ -3739,7 +3767,8 @@ function ns.RepriceRun(s)
     for _, p in pairs(s.players) do
         for _, e in pairs(p.items) do
             local price = ns.CanAuction(e) and AuctionPrice(e.link) or nil
-            if price and price ~= e.ah then
+            -- A price agreed with the group stays while the run goes on (Sync.lua).
+            if price and price ~= e.ah and not ns.PriceAgreed(s, e) then
                 e.ah, changed = price, changed + 1
             end
         end
@@ -3885,6 +3914,10 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         ns.ShowDemo(true)
     elseif cmd == "report" then
         ns.ShowReport()
+    elseif cmd == "sync" then
+        ns.SyncStatus() -- the price sync: where it stands
+    elseif cmd == "probe" then
+        ns.Probe() -- group messages, for the price sync to come (Sync.lua)
     elseif cmd == "reset" then
         if arg == "windows" then
             ns.ResetWindows()
@@ -3967,6 +4000,7 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         Print("/tlb farm - the farm tracker (also: shift-click the minimap button)")
         Print("/tlb start, /tlb stop - start or stop a farm")
         Print("/tlb theme modern, classic or receipt")
+        Print("/tlb sync - price sync with your group: where it stands")
         Print("/tlb capture - record raw loot messages, for troubleshooting")
         Print("/tlb news, /tlb welcome, /tlb example - what's new, the welcome, an example run")
         Print("/tlb reset windows, /tlb report - windows back in place; your settings as text for a bug report")

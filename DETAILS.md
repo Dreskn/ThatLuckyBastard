@@ -91,16 +91,17 @@ Runs shared with you keep the prices their owner recorded. The totals and awards
 ## How loot is valued
 
 - **Vendor price** comes from the game.
-- **Auction price** comes from [Auctionator](https://www.curseforge.com/wow/addons/auctionator) if installed, with TradeSkillMaster as a fallback. Without either, only vendor prices are used.
+- **Auction price** comes from TradeSkillMaster if installed (its market value), and from [Auctionator](https://www.curseforge.com/wow/addons/auctionator) otherwise or for an item TradeSkillMaster has no price for. Up to 0.9.5 it was the other way round. Without either, only vendor prices are used.
 - **Market value** is the auction price when one is known, and the vendor price otherwise.
+- **Price sync:** in a group, players with the addon agree on one auction price per item, so the same loot is worth the same on every screen. TradeSkillMaster's prices come first, its app keeping them the most up to date; then Auctionator's, the most recent first (it tells how old each one is, in days); between two of the same rank, the player whose name comes first. Without a price addon you get the group's prices. Hover an item to see whose price it is, and how old or that it is TSM's. Only prices travel, as hidden addon messages to the group, never chat: Ignore, Split, the categories and the Auction/Vendor choices stay each player's own, so totals still differ where those do. The game lets nothing through during a fight: prices found then go when it ends. A price can change during the run when a more recent one arrives; after the run it stays. Whoever joins late or reloads gets the list from another player, and a price that was missed is said again. Only messages on the group's own channel are read. Junk and bound items are left out. `/tlb sync` says where it stands. Options › Loot › *Sync prices* turns it off: nothing is sent and nothing is taken.
 - **Historical or current:** by default a run keeps the auction prices recorded when its loot dropped. With auction prices from *Today* (Options › Loot), your runs are valued at today's prices where there is one. Statistics kept over all runs (dungeons, records, regulars, and how a run compares with your average) count every run the same way, whatever the options: the auction prices recorded (the vendor's where there is none) and every category, hidden ones too. Runs shared with you keep their owner's prices.
-- **Reprice:** the button beside Delete makes today's auction prices the recorded ones of the run on show, for good. Items with no price today keep theirs; Ignore, Split and the Auction/Vendor switch stay. Your own runs only, with Auctionator or TradeSkillMaster. Statistics keep what the run added when it closed. Analysis › Numbers says when a run was repriced.
+- **Reprice:** the button beside Delete makes today's auction prices the recorded ones of the run on show, for good. Items with no price today keep theirs; Ignore, Split and the Auction/Vendor switch stay. On a run still going, prices agreed with your group stay too. Your own runs only, with Auctionator or TradeSkillMaster. Statistics keep what the run added when it closed. Analysis › Numbers says when a run was repriced.
 - **Bind on Pickup and quest items** count at vendor price, since they cannot be sold to other players.
 - **Junk** (grey items) counts at vendor price by default, since a stray auction listing for a grey means little. Right-click one to pick its auction price instead.
 - All loot counts the same, whether it came from a boss, a roll or a profession.
 - **Coins** count at face value (since 0.6.1). The game splits a corpse's coins evenly among the group members near it and tells each only their own share, so every group member close enough to be seen is given that same share. Coins you loot alone are yours alone. Coins are not shown on the timeline or in loot by source, nor among the Need wins.
 - A **blue dot** next to a value means it is an auction price. An **orange dot** means the item could be auctioned but no price is known, so its vendor price was used. Hover the item for details.
-- Prices are recorded when the item is looted and do not change afterwards.
+- Prices are recorded when the item is looted and do not change afterwards, except by Reprice and, during the run, by price sync.
 
 ## Commands and runs
 
@@ -129,6 +130,7 @@ A run starts automatically when you enter a dungeon (and raids, if enabled). The
 | `/tlb pin` | Pin the run on show so that it is never deleted; again to unpin |
 | `/tlb delete` | Delete the run on show (asks first; not for a pinned run) |
 | `/tlb clear` | Delete all runs except pinned ones, those shared with you included (asks first, saying how many) |
+| `/tlb sync` | Price sync: on or off, and how many prices this run has from the group |
 | `/tlb capture` | Record raw loot and roll messages, for troubleshooting |
 | `/tlb news` | What's new, again |
 | `/tlb welcome` | The first-install welcome, again |
@@ -168,7 +170,7 @@ Between them, nine pages, named after what they set:
 - **Look:** the theme (Modern, the default, Classic, or Receipt: each player's loot printed on a till receipt), the Modern theme's accent colour (TLB, the addon's teal; Class, your class colour; or Custom, your own, from three sliders or the game's colour picker), the size of every window, amounts as 12g 34s (the default), 12g 34s 56c or 12g, and the minimap button.
 - **Breakdown:** the layout (Columns, List or Mini), then the window from top to bottom: the players' picture (3D model of the whole body by default, 2D portrait, class icon or none), their names (as the game shows them, full, or first name only) and their order (Podium, top looter in the middle, by default; loot, role or name, with you first if you like); each player's share, share bar and vendor total; the items' order (value or name), icons, grouping by category and lining up across columns; what the bench shows (picture, award, gold); and the bottom line (run total, run stats).
 - **Meter:** what its rows show (rank, share, award), and whether it opens as a run starts and shuts as you leave. While this page is open, so is the meter.
-- **Loot:** auction or vendor prices, auction prices as recorded when looted or as they are today, the addon they come from, which categories to show, and whether hidden ones still count.
+- **Loot:** auction or vendor prices, auction prices as recorded when looted or as they are today, the addon they come from, which categories to show, whether hidden ones still count, and price sync with your group.
 - **During a run:** the valuable loot notice and its amount (5 gold by default), familiar faces, and bets.
 - **End of run:** on leaving a dungeon alive, whether the breakdown opens (if not, the reveal waits for the first time you open it), a line in your chat window that only you see, and the streak recap; awards, the race, their sounds and a screenshot. **Replay** plays the reveal again for the run on show, as `/tlb race` does.
 - **Tooltips:** the line in a player's tooltip, the line in an item's, and the kinds of item that get theirs.
@@ -198,7 +200,7 @@ Every option says what it does under the mouse. One that does nothing as things 
 
 ## Privacy
 
-That Lucky Bastard never sends chat messages on its own. Everything it shows, including the awards, the notices and what it knows about the people you run with, appears only on the screen of the player who has it installed. The exceptions are runs you share yourself: you post a link in chat, or click a channel to post a summary, and when someone with the addon clicks a link, your addon sends them that run, and nothing else, through hidden addon messages. Nothing is ever posted when a run ends or at any other time without your click. The export and the share code are text you copy yourself; nothing is written anywhere else.
+That Lucky Bastard never sends chat messages on its own. Everything it shows, including the awards, the notices and what it knows about the people you run with, appears only on the screen of the player who has it installed. The exceptions are runs you share yourself: you post a link in chat, or click a channel to post a summary, and when someone with the addon clicks a link, your addon sends them that run, and nothing else, through hidden addon messages. Nothing is ever posted when a run ends or at any other time without your click. One thing does travel by itself, inside your group only: auction prices (the item, its price, the price's age), as hidden addon messages, so that players with the addon value loot alike. They are never chat, carry nothing else, and Options › Loot › *Sync prices* stops them. The export and the share code are text you copy yourself; nothing is written anywhere else.
 
 ## Compatibility
 

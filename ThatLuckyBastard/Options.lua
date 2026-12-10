@@ -732,7 +732,7 @@ end
 ----------------------------------------------------------------------
 
 do
-    local p = NewPage("Loot", { "valueMode", "priceTime", "cats", "countHidden" }, true)
+    local p = NewPage("Loot", { "valueMode", "priceTime", "cats", "countHidden", "syncPrices" }, true)
 
     Section(p, "Price")
     local get, set = Key("valueMode")
@@ -755,6 +755,8 @@ do
         source:SetText(name or "No Auctionator or TradeSkillMaster: vendor prices.")
         source:SetAlpha(Opt().valueMode == "vendor" and 0.4 or 1)
     end
+    Boxes(p, { { "Sync prices", "syncPrices",
+                 "Agrees on auction prices with your group, so everyone counts each item the same. Hidden messages, never chat." } })
 
     -- The window's own list of categories, in its order.
     Section(p, "Categories", "Unticked ones are hidden from the window.")

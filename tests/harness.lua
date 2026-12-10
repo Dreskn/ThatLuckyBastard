@@ -269,7 +269,11 @@ function GetRaidRosterInfo(i)
     local m = WORLD.party[i]
     if m then return m[1], 0, m[4] or 1 end
 end
-function IsInGroup() return #WORLD.party > 0 end
+-- WORLD.lfg: the group is an instance group (a dungeon finder's).
+function IsInGroup(category)
+    if category == (LE_PARTY_CATEGORY_INSTANCE or 2) then return WORLD.lfg == true and #WORLD.party > 0 end
+    return #WORLD.party > 0
+end
 function IsInInstance() return WORLD.inInstance, WORLD.inInstance and "party" or "none" end
 function GetInstanceInfo() return WORLD.instance, "party", 1, "Normal", 5, 0, false, WORLD.instanceID end
 
@@ -444,6 +448,24 @@ function HardReload()
     FRAMES, TIMERS = {}, {}
     NS = {}
     ThatLuckyBastardDB = Saved(SAVED, "saved")
+    for _, chunk in ipairs(ADDON_FILES) do chunk("ThatLuckyBastard", NS) end
+    Fire("ADDON_LOADED", "ThatLuckyBastard")
+    Fire("PLAYER_LOGIN")
+    return ThatLuckyBastardDB, NS
+end
+
+-- Several players in turn (the price sync's tests): the addon's files
+-- run again as for player `name`, from that player's own saved data,
+-- kept in SAVES between their turns. Pending timers are dropped.
+SAVES = {}
+function Become(name)
+    Fire("PLAYER_LOGOUT")
+    SAVES[WORLD.me] = SAVED
+    for _, w in ipairs(FRAMES) do w.__events = nil end
+    FRAMES, TIMERS = {}, {}
+    NS = {}
+    WORLD.me = name
+    ThatLuckyBastardDB = SAVES[name] and Saved(SAVES[name], "saved") or nil
     for _, chunk in ipairs(ADDON_FILES) do chunk("ThatLuckyBastard", NS) end
     Fire("ADDON_LOADED", "ThatLuckyBastard")
     Fire("PLAYER_LOGIN")

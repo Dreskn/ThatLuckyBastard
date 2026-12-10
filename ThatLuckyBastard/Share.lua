@@ -78,30 +78,89 @@ local function Tick()
     Pump()
 end
 
-local THROTTLED = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddonMessageThrottle
+-- The lane of what goes to the whole group (the price sync, Sync.lua),
+-- by the group's own hidden channel. It shares the pace above with the
+-- whispers. During a fight the game refuses addon messages (answer 11,
+-- its lockdown; measured in a raid, 2026-12-10): the lane then waits,
+-- out of the turns, and is tried again when the fight ends or after
+-- HOLD seconds, whichever comes first.
+local GROUP = "\1group" -- no player is called that
+local HOLD = 5
+local held, holds = false, 0
+
+local function Release()
+    if not held then return end
+    held = false
+    if lanes[GROUP] then
+        order[#order + 1] = GROUP
+        Pump()
+    end
+end
 
 function Pump()
     local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
+    local answers = Enum and Enum.SendAddonMessageResult
+    local THROTTLED = answers and answers.AddonMessageThrottle or 3
+    local LOCKED = answers and answers.AddOnMessageLockdown or 11
     while tokens >= 1 and order[1] and send do
         local to = table.remove(order, 1)
         local lane = lanes[to]
         local m = table.remove(lane, 1)
         queued, tokens = queued - 1, tokens - 1
-        local ok, result = pcall(send, PREFIX, m.text, "WHISPER", m.to)
-        if ok and THROTTLED and result == THROTTLED then
+        local ok, result = true, nil
+        if to == GROUP then
+            -- With no group left there is nobody to tell: it is dropped.
+            local channel = ns.GroupChannel and ns.GroupChannel()
+            if channel then ok, result = pcall(send, PREFIX, m.text, channel) end
+        else
+            ok, result = pcall(send, PREFIX, m.text, "WHISPER", m.to)
+        end
+        if ok and result == THROTTLED then
             -- Sent too fast after all: it goes again on the next tick.
             table.insert(lane, 1, m)
             table.insert(order, 1, to)
             queued, tokens = queued + 1, 0
             break
         end
-        if m.last then outgoing[m.last] = nil end
-        if lane[1] then order[#order + 1] = to else lanes[to] = nil end
+        if ok and result == LOCKED and to == GROUP then
+            table.insert(lane, 1, m)
+            queued, tokens = queued + 1, tokens + 1
+            if not held then
+                held, holds = true, holds + 1
+                local mine = holds -- an earlier hold's timer is not this one's
+                C_Timer.After(HOLD, function()
+                    if mine == holds then Release() end
+                end)
+            end
+        else
+            if m.last then outgoing[m.last] = nil end
+            if lane[1] then order[#order + 1] = to else lanes[to] = nil end
+        end
     end
     if not ticking and (order[1] or tokens < BURST) then
         ticking = true
         C_Timer.After(PACE, Tick)
     end
+end
+
+-- A message for everyone in the group. False when too many wait already.
+function ns.SendGroup(text)
+    local lane = lanes[GROUP]
+    if lane and #lane >= MAX_QUEUE then return false end
+    if not lane then
+        lane = {}
+        lanes[GROUP] = lane
+        if not held then order[#order + 1] = GROUP end
+    end
+    lane[#lane + 1] = { text = text }
+    queued = queued + 1
+    Pump()
+    return true
+end
+
+-- How many wait to go to the group, and whether a fight holds them.
+function ns.GroupWaiting()
+    return lanes[GROUP] and #lanes[GROUP] or 0, held
 end
 
 -- last: the transfer this message completes.
@@ -216,7 +275,9 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("CHAT_MSG_ADDON")
-events:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
+    if event == "PLAYER_REGEN_ENABLED" then return Release() end -- the fight is over: the group's lane goes on
     if not ns.db or prefix ~= PREFIX or channel ~= "WHISPER" then return end
     if type(text) ~= "string" or type(sender) ~= "string" or issecret(text) or issecret(sender) then return end
     local kind, id = text:match("^([QDN])(%w+)")

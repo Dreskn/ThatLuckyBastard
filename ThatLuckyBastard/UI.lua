@@ -251,6 +251,9 @@ local function PriceNote(e, mark, dominant)
     local note
     if mark == "ah" then
         note = (e.now and "Auction price today: " or "Auction price: ") .. Money(e.now or e.ah) .. " each."
+        -- A price agreed with the group that is someone else's says whose.
+        local from = not e.now and ns.PriceFrom and ns.PriceFrom(ns.ViewedRun(), e)
+        if from then note = note .. "\n" .. from end
     elseif mark == "off" then
         note = "Auction price (" .. Money(e.ah) .. " each) not used."
     elseif mark == "noah" then

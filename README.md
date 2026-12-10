@@ -27,7 +27,8 @@ It records what every player in your group loots, puts a gold value on it, and s
 
 ## How loot is valued
 
-- Vendor prices come from the game. Auction prices come from [Auctionator](https://www.curseforge.com/wow/addons/auctionator) or TradeSkillMaster, if you have one of them.
+- Vendor prices come from the game. Auction prices come from TradeSkillMaster or [Auctionator](https://www.curseforge.com/wow/addons/auctionator), if you have one of them.
+- In a group, players with the addon agree on one auction price per item, so everyone sees the same values. Hidden messages, never chat; Options › Loot turns it off.
 - Bind on Pickup, quest and grey items count at vendor price.
 - A blue dot marks an auction price. Right-click an item to switch its price, ignore it, or split it between players.
 
