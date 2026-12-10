@@ -5,18 +5,9 @@
 ### New
 
 - Price sync: your group agrees on one auction price per item, so everyone sees the same totals.
-- No price addon? You get your group's prices.
-
-### Changes
-
-- Hover an item to see whose price it is.
-- With both TradeSkillMaster and Auctionator, TradeSkillMaster's prices come first.
+  - With both TradeSkillMaster and Auctionator, TradeSkillMaster's prices come first (most recent first for Auctionator).
+  - No price addon? You get your group's prices.
 - Options › Loot: Sync prices turns it off.
-- Restart the game after updating.
-
-### Fixes
-
-- A link clicked during a fight no longer loses the run: it waits for the fight to end.
 
 ## 0.9.5
 
