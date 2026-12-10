@@ -265,11 +265,14 @@ local links = {}
 for _, w in ipairs(FRAMES) do
     if rawget(w, "news") and w:IsShown() then links[#links + 1] = w end
 end
-local with = 0
-for _, item in ipairs(ns.NEWS[1].items) do
+local with, edition = 0, nil
+for _, e in ipairs(ns.NEWS) do
+    if e.version == "0.9.5" then edition = e end
+end
+for _, item in ipairs(edition.items) do
     if item.show then with = with + 1 end
 end
-check(#links == with and with < #ns.NEWS[1].items, "a button beside each item that opens something, none beside the others")
+check(#links == with and with < #edition.items, "a button beside each item that opens something, none beside the others")
 local link = links[1]
 check(link.label == "Open" and link.flat:IsShown() == (ns.ThemeName() ~= "classic"), "the first opens the Options, in the theme's own button")
 link.flat.__scripts.OnClick(link.flat)
@@ -294,7 +297,7 @@ check(main:IsShown() and not news:IsShown(), "the next time: just the window")
 main:Hide()
 TEXTLOG = {}
 SlashCmdList.THATLUCKYBASTARD("news")
-check(news:IsShown() and news.__points[1][1] == "CENTER" and drew("Version 0.9.5") and drew("Version 0.9.0"),
+check(news:IsShown() and news.__points[1][1] == "CENTER" and drew("Version 0.9.5") and drew("Version 0.9.1"),
       "/tlb news shows it again, back in the middle, with the versions before")
 news:Hide()
 -- A player who skipped versions gets the last three, the older ones marked.
@@ -305,6 +308,35 @@ ns.ShowNews(false)
 check(drew("Version 0.9.5") and drew("Version 0.9.1") and drew("Version 0.9.0") and drew("Farm tracker"),
       "one list, each version under its own heading")
 news:Hide()
+-- 1.0.0: the price sync, which sends hidden messages by itself, is said.
+db.seenVersion = "0.9.5"
+ns.VERSION = "1.0.0"
+ns.UpdateMinimapButton()
+check(ns.NEWS[1].version == "1.0.0" and #ns.NewsPending() == 1 and ns.NewsPending()[1] == ns.NEWS[1] and mm.dot:IsShown(),
+      "updating from 0.9.5 to 1.0.0: one edition, a dot on the button")
+TEXTLOG = {}
+ns.ShowNews(false)
+check(drew("Version 1.0.0") and drew("Price sync") and not drew("Version 0.9.5"), "it tells of the price sync, and of that version alone")
+local said = false
+for _, item in ipairs(ns.NEWS[1].items) do
+    if item.title == "Price sync" and item.text:find("hidden messages, never chat", 1, true)
+       and item.text:find("turns it off", 1, true) and item.show then said = true end
+end
+check(said, "saying that it is hidden messages, and where to turn it off")
+TEXTLOG = {}
+for _, item in ipairs(ns.NEWS[1].items) do
+    if item.show then item.show() end
+end
+local lootPage
+for _, page in ipairs(ns.OPTION_PAGES) do
+    if page.name == "Loot" then lootPage = page end
+end
+check(ThatLuckyBastardOptionsFrame:IsShown() and lootPage and lootPage:IsShown(), "its button opens the Options on Loot, where the switch is")
+ThatLuckyBastardOptionsFrame:Hide()
+news:Hide()
+main:Hide()
+db.seenVersion, ns.VERSION = "0.9.5", "0.9.5"
+ns.UpdateMinimapButton()
 -- The Front page of a run still opens on the run.
 ns.ShowDemo(false)
 RunTimers()

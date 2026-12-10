@@ -17,6 +17,21 @@ local MAX_EDITIONS = 3 -- versions in one list, for a player who skipped some
 
 ns.NEWS = {
     {
+        version = "1.0.0",
+        items = {
+            { title = "Price sync",
+              text = "Your group agrees on one auction price per item, so everyone sees the same totals. "
+                  .. "It uses hidden messages, never chat. Options, Loot turns it off.",
+              label = "Open", show = function() ns.ShowOptions("Loot") end },
+            { title = "No price addon",
+              text = "Without TradeSkillMaster or Auctionator, you get your group's prices." },
+            { title = "Whose price",
+              text = "Hovering an item shows whose price it is." },
+            { title = "TradeSkillMaster first",
+              text = "With both TradeSkillMaster and Auctionator installed, TradeSkillMaster's prices come first." },
+        },
+    },
+    {
         version = "0.9.5",
         items = {
             { title = "Options: Basics, presets, search",

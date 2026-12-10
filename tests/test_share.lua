@@ -375,6 +375,125 @@ SetItemRef("addon:ThatLuckyBastard:run:www:Prankster")
 Fire("CHAT_MSG_ADDON", "TLB", "Dwww,1,1,TLB1!rubbish!", "WHISPER", "Prankster")
 check(notices[#notices] and notices[#notices]:find("could not be read", 1, true) and #db.shared == 1,
       "a damaged answer is refused: " .. tostring(notices[#notices]))
+
+print("-- a fight holds hidden whispers, and loses none")
+-- The game refuses addon messages during a fight (answer 11).
+local locked = true
+local realSend = C_ChatInfo.SendAddonMessage
+C_ChatInfo.SendAddonMessage = function(prefix, text, channel, target)
+    if locked then return 11 end
+    return realSend(prefix, text, channel, target)
+end
+local function noticed(text)
+    for _, n in ipairs(notices) do
+        if n:find(text, 1, true) then return true end
+    end
+    return false
+end
+-- Asking in a fight.
+notices, SENT = {}, {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:fff:Fighter Bob")
+check(#SENT == 0 and noticed("Asking Fighter Bob after the fight"), "a link clicked in a fight: the request waits, and says so")
+NOW = NOW + 40
+RunTimers()
+check(#SENT == 0 and not noticed("No answer from Fighter Bob"), "however long the fight, it is not given up on")
+locked = false
+Fire("PLAYER_REGEN_ENABLED")
+check(#SENT == 1 and SENT[1][2] == "Qfff" and SENT[1][4] == "Fighter Bob", "the fight over: the request goes")
+RunTimers()
+check(#SENT == 1, "once")
+NOW = NOW + 20
+RunTimers()
+check(noticed("No answer from Fighter Bob"), "from then on, no answer is no answer")
+-- Sending in a fight.
+locked = true
+SENT = {}
+NOW = NOW + 5
+Fire("CHAT_MSG_ADDON", "TLB", "Q" .. id, "WHISPER", "Asker One")
+RunTimers()
+check(#SENT == 0, "a run asked of you during a fight: nothing leaves")
+locked = false
+Fire("PLAYER_REGEN_ENABLED")
+RunTimers()
+RunTimers()
+local parts = {}
+for _, m in ipairs(SENT) do
+    local n, of = m[2]:match("^D" .. id .. ",(%d+),(%d+),")
+    if n and m[4] == "Asker One" then parts[tonumber(n)] = tonumber(of) end
+end
+local whole = #parts > 0 and #parts == parts[1] and #SENT == #parts
+check(whole, ("after it, every part goes, each once (%d)"):format(#parts))
+-- A fight starting halfway through a transfer.
+SENT = {}
+table.insert(db.history, 2, big)
+NOW = NOW + 60
+RunTimers() -- (the pace's allowance is full again)
+Fire("CHAT_MSG_ADDON", "TLB", "Q" .. ns.ShareId(big), "WHISPER", "Asker Two")
+local first = #SENT
+locked = true
+RunTimers()
+local during = #SENT
+locked = false
+Fire("PLAYER_REGEN_ENABLED")
+RunTimers()
+RunTimers()
+local seen, twice = {}, 0
+for _, m in ipairs(SENT) do
+    local n = m[2]:match("^D%w+,(%d+),")
+    if seen[n] then twice = twice + 1 end
+    seen[n] = true
+end
+check(first == 8 and during == first and #SENT == math.ceil(#ns.EncodeRun(big) / 236) and twice == 0,
+      ("a fight starting midway: %d parts before it, none during, the other %d after, none twice"):format(first, #SENT - first))
+table.remove(db.history, 2)
+C_ChatInfo.SendAddonMessage = realSend
+-- Receiving from someone in a fight: the parts stop, then come after all.
+local code = theirs -- the run as Lichy Val recorded it
+local chunks = {}
+for i = 1, math.ceil(#code / 236) do chunks[i] = code:sub((i - 1) * 236 + 1, i * 236) end
+wipe(db.shared)
+check(#chunks >= 2, "(the run takes several parts)")
+local function Part(from, rid, i) Fire("CHAT_MSG_ADDON", "TLB", ("D%s,%d,%d,%s"):format(rid, i, #chunks, chunks[i]), "WHISPER", from) end
+local function Arrived(rid)
+    for _, s in ipairs(db.shared) do
+        if ns.RunField(s, "shareId") == rid then return true end
+    end
+    return false
+end
+notices = {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:sss:Slow Sam")
+Part("Slow Sam", "sss", 1)
+NOW = NOW + 20
+RunTimers()
+check(noticed("No answer from Slow Sam") and not Arrived("sss"), "the parts stop for a while: given up on, as before")
+NOW = NOW + 60
+for i = 2, #chunks do Part("Slow Sam", "sss", i) end
+check(Arrived("sss"), "the rest comes after their fight: the run arrives whole all the same: " .. tostring(notices[#notices]))
+-- The same, clicking the link again meanwhile.
+wipe(db.shared)
+notices, SENT = {}, {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:ttt:Slow Tim")
+Part("Slow Tim", "ttt", 1)
+NOW = NOW + 20
+RunTimers()
+SENT = {}
+SetItemRef("addon:ThatLuckyBastard:run:ttt:Slow Tim")
+check(#SENT == 1 and SENT[1][2] == "Qttt", "clicked again after giving up: asked again")
+for i = 2, #chunks do Part("Slow Tim", "ttt", i) end
+check(Arrived("ttt"), "and the parts already here still count")
+-- Kept ten minutes, no longer.
+wipe(db.shared)
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:uuu:Slow Una")
+Part("Slow Una", "uuu", 1)
+NOW = NOW + 20
+RunTimers()
+NOW = NOW + 700
+for i = 2, #chunks do Part("Slow Una", "uuu", i) end
+check(not Arrived("uuu"), "after ten minutes the parts are let go")
 ns.Notice = realNotice
 
 print("-- shared runs take their place by date")

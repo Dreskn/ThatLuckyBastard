@@ -80,21 +80,26 @@ end
 
 -- The lane of what goes to the whole group (the price sync, Sync.lua),
 -- by the group's own hidden channel. It shares the pace above with the
--- whispers. During a fight the game refuses addon messages (answer 11,
--- its lockdown; measured in a raid, 2026-12-10): the lane then waits,
--- out of the turns, and is tried again when the fight ends or after
--- HOLD seconds, whichever comes first.
+-- whispers.
 local GROUP = "\1group" -- no player is called that
+
+-- During a fight the game refuses addon messages (answer 11, its
+-- lockdown; measured on a raid's channel, 2026-12-10). A lane whose
+-- message is refused that way waits, out of the turns, with the message
+-- still in it, and is tried again when the fight ends or after HOLD
+-- seconds, whichever comes first. Up to 0.9.5 such a message counted as
+-- sent: a run asked for or sent during a fight lost its request or parts.
 local HOLD = 5
-local held, holds = false, 0
+local heldLanes, holding = {}, false -- [name] = true; a retry is set
 
 local function Release()
-    if not held then return end
-    held = false
-    if lanes[GROUP] then
-        order[#order + 1] = GROUP
-        Pump()
+    if not next(heldLanes) then return end
+    local names = heldLanes
+    heldLanes = {}
+    for to in pairs(names) do
+        if lanes[to] then order[#order + 1] = to end
     end
+    Pump()
 end
 
 function Pump()
@@ -122,14 +127,15 @@ function Pump()
             queued, tokens = queued + 1, 0
             break
         end
-        if ok and result == LOCKED and to == GROUP then
+        if ok and result == LOCKED then
             table.insert(lane, 1, m)
             queued, tokens = queued + 1, tokens + 1
-            if not held then
-                held, holds = true, holds + 1
-                local mine = holds -- an earlier hold's timer is not this one's
+            heldLanes[to] = true
+            if not holding then
+                holding = true
                 C_Timer.After(HOLD, function()
-                    if mine == holds then Release() end
+                    holding = false
+                    Release()
                 end)
             end
         else
@@ -150,7 +156,7 @@ function ns.SendGroup(text)
     if not lane then
         lane = {}
         lanes[GROUP] = lane
-        if not held then order[#order + 1] = GROUP end
+        order[#order + 1] = GROUP
     end
     lane[#lane + 1] = { text = text }
     queued = queued + 1
@@ -160,7 +166,7 @@ end
 
 -- How many wait to go to the group, and whether a fight holds them.
 function ns.GroupWaiting()
-    return lanes[GROUP] and #lanes[GROUP] or 0, held
+    return lanes[GROUP] and #lanes[GROUP] or 0, heldLanes[GROUP] or false
 end
 
 -- last: the transfer this message completes.
@@ -181,17 +187,41 @@ end
 ----------------------------------------------------------------------
 
 local incoming = {} -- ["name#id"] = a run being received: { from, id, parts, got, total, at }
+-- A run given up on, kept a while with the parts it has: the rest may
+-- still come (its sender in a fight sends nothing until it is over).
+local stalled = {}  -- ["name#id"] = the same, with stalledAt
+local STALL_KEPT = 600
 local DrawList      -- the list of shared runs, defined with its window
 
 local function Watch(key)
     C_Timer.After(TIMEOUT, function()
         local want = incoming[key]
         if not want then return end
+        -- My own request has not left yet (a fight): the wait starts when it does.
+        if heldLanes[want.from] then want.at = GetTime() end
         if GetTime() - want.at < TIMEOUT then return Watch(key) end
         incoming[key] = nil
+        local now = GetTime()
+        for k, old in pairs(stalled) do
+            if now - old.stalledAt > STALL_KEPT then stalled[k] = nil end
+        end
+        want.stalledAt = now
+        stalled[key] = want
         Notice(("No answer from %s"):format(ns.DisplayName(Plain(want.from))),
-               "They may be offline or inside a dungeon. Try again later.")
+               "They may be offline or in a fight. If they answer later, it still arrives.")
     end)
+end
+
+-- A run given up on is taken up again: its parts are coming after all,
+-- or its link was clicked again.
+local function Resume(key)
+    local want = stalled[key]
+    stalled[key] = nil
+    if not want or GetTime() - want.stalledAt > STALL_KEPT then return end
+    want.at = GetTime()
+    incoming[key] = want
+    Watch(key)
+    return want
 end
 
 -- A click on a run's link posted by `from`.
@@ -214,10 +244,16 @@ function ns.RequestRun(from, id)
     end
     local key = Plain(from) .. "#" .. id
     if incoming[key] then return end -- already asked
-    incoming[key] = { from = from, id = id, parts = {}, got = 0, at = GetTime() }
+    if not Resume(key) then
+        incoming[key] = { from = from, id = id, parts = {}, got = 0, at = GetTime() }
+        Watch(key)
+    end
     Queue("Q" .. id, from)
-    Notice(("Asking %s for the run..."):format(ns.DisplayName(Plain(from))))
-    Watch(key)
+    if heldLanes[from] then
+        Notice(("Asking %s after the fight"):format(ns.DisplayName(Plain(from))), "The game sends nothing during one.")
+    else
+        Notice(("Asking %s for the run..."):format(ns.DisplayName(Plain(from))))
+    end
 end
 
 -- Someone clicked one of your links: send them the run's code.
@@ -242,7 +278,7 @@ end
 
 local function Receive(from, id, part, total, chunk)
     local key = Plain(from) .. "#" .. id
-    local want = incoming[key]
+    local want = incoming[key] or Resume(key)
     if not want then return end -- nothing was asked for
     part, total = tonumber(part), tonumber(total)
     if total < 1 or total > MAX_PARTS or part < 1 or part > total or (want.total and want.total ~= total) then return end
@@ -277,7 +313,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
-    if event == "PLAYER_REGEN_ENABLED" then return Release() end -- the fight is over: the group's lane goes on
+    if event == "PLAYER_REGEN_ENABLED" then return Release() end -- the fight is over: what it held goes on
     if not ns.db or prefix ~= PREFIX or channel ~= "WHISPER" then return end
     if type(text) ~= "string" or type(sender) ~= "string" or issecret(text) or issecret(sender) then return end
     local kind, id = text:match("^([QDN])(%w+)")
