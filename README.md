@@ -13,7 +13,7 @@ It records what every player in your group loots, puts a gold value on it, and s
 - **The breakdown:** each player's total, their share of the run and how far they are from an equal split, with every item they looted.
 - **Awards:** one per player when the run ends, out of about fifty: Jackpot, Ninja, Luckiest, Heartbreak, Empty Pockets... In raids an award can go to two or three players. Hover one to see its rule.
 - **Need rolls:** Analysis › Rolls shows every roll, or only what was won on Need. Hover an item to see everyone's roll on it.
-- **The race:** as you leave, every player's loot falls into their column, each item as big as its worth, the run's three best last.
+- **The race:** as you leave, every player's loot falls into their column, each item as big as its worth, the run's three best last. Hype (beta) is a louder one, off until you switch it on.
 - **Front page, analysis:** a mock newspaper, and the run's timeline, rolls and numbers, each in its own window.
 - **Farming:** a small tracker for farming outside dungeons, alone or in a group: a clock, gold per hour, and your loot popping up as it comes. A dungeon on the way can join the farm. Shift-click the minimap button.
 - **The meter:** a small window like a damage meter, with a bar per player that grows live as the loot comes in.

@@ -65,6 +65,9 @@ local HOP = 6                 -- the highest a piece bounces
 local SQUASH, SQUASH_T = 0.1, 0.025 -- how much a coin gives as it hits, and how fast it springs back
 local ROCK, ROCK_T = 45, 0.09 -- rocking still: how fast (radians a second), and how fast it dies down
 local FADE_IN = 0.08          -- seconds a piece takes to come into sight (less on a short fall)
+local THROW_MIN, THROW_MAX = 40, 100 -- a thrown piece: how far aside it comes from, in pixels
+local THROW_ZOOM = 0.9         -- how much bigger than it is as it is let go
+local POP, POP_T, POP_TURN = 0.4, 0.07, 26 -- and the start it gives as it lands: how much, dying how fast, how quick
 local THUD_GAP = 0.06          -- seconds at least from one thud to the next
 local CLINK_GAP = 0.1          -- and from any sound to a clink (coins never drown the items)
 local QUALITY = { [0] = { 0.62, 0.62, 0.62 }, { 0.9, 0.9, 0.9 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 },
@@ -144,14 +147,17 @@ end
 
 -- Where a piece is drawn `t` seconds into the race: x, y (its middle, from
 -- its column's top left, y going down), width, height, how far turned.
+-- A thrown piece (`zoom`, the Hype race) comes in bigger than it is, and
+-- gives a start as it lands.
 local function Pose(p, t)
     if t < p.tl then
         local u = t - p.ts
         local x, y = p.x0 + (p.xi - p.x0) * u / (p.tl - p.ts), p.y0 + 0.5 * G * u * u
+        local grow = p.zoom and 1 + p.zoom * (p.tl - t) / (p.tl - p.ts) or 1
         if p.coin then
-            return x, y, COIN_W, COIN_H * Tilt(p.phi + p.spin * (t - p.tl)), p.psi + p.turn * (t - p.tl)
+            return x, y, COIN_W * grow, COIN_H * grow * Tilt(p.phi + p.spin * (t - p.tl)), p.psi + p.turn * (t - p.tl)
         end
-        return x, y, p.side, p.side, p.rest + p.wob + p.spin * (t - p.tl)
+        return x, y, p.side * grow, p.side * grow, p.rest + p.wob + p.spin * (t - p.tl)
     end
     local u = t - p.tl
     local y = p.y1
@@ -161,10 +167,12 @@ local function Pose(p, t)
     end
     local x = t < p.still and p.xi + (p.x1 - p.xi) * u / (p.still - p.tl) or p.x1
     local rock = Rock(u)
+    local pop = p.zoom and 1 + POP * math.exp(-u / POP_T) * math.cos(POP_TURN * u) or 1
     if p.coin then
-        return x, y, COIN_W, COIN_H * Tilt(p.phi * rock) * (1 - SQUASH * math.exp(-u / SQUASH_T)), p.psi * rock
+        return x, y, COIN_W * pop, COIN_H * pop * Tilt(p.phi * rock) * (1 - SQUASH * math.exp(-u / SQUASH_T)),
+               p.psi * rock
     end
-    return x, y, p.side, p.side, p.rest + p.wob * rock
+    return x, y, p.side * pop, p.side * pop, p.rest + p.wob * rock
 end
 
 -- A column's pieces, not timed yet: its shown items, most valuable first (a
@@ -205,7 +213,7 @@ end
 -- first, each as its share of the column's item value comes in (the copies
 -- it does not show counted first), its coins evenly all through, a little
 -- out of step, the last before its last item. In the order they land.
-local function Time(items, coins, hidden, done, rnd)
+local function Time(items, coins, hidden, done, rnd, lead)
     table.sort(items, function(a, b)
         if a.v ~= b.v then return a.v < b.v end
         return a.link < b.link
@@ -215,21 +223,21 @@ local function Time(items, coins, hidden, done, rnd)
     local list, cum = {}, hidden
     for _, piece in ipairs(items) do
         cum = cum + piece.v
-        piece.tl = LEAD + (done - LEAD) * (cum / worth) ^ ITEM_POW
+        piece.tl = lead + (done - lead) * (cum / worth) ^ ITEM_POW
         list[#list + 1] = piece
     end
     local n, shown = #coins, #items > 0
     local last = shown and done - COIN_END or done
     for j, coin in ipairs(coins) do
-        local tl = LEAD + (last - LEAD) * (j - (shown and 0.5 or 0)) / n
-        if j < n or shown then tl = math.max(LEAD, tl + rnd(-JITTER, JITTER)) end
+        local tl = lead + (last - lead) * (j - (shown and 0.5 or 0)) / n
+        if j < n or shown then tl = math.max(lead, tl + rnd(-JITTER, JITTER)) end
         coin.tl = tl
         list[#list + 1] = coin
     end
     table.sort(list, function(a, b) return a.tl < b.tl end)
     -- A little time between two landings (less in a crowded column), the
     -- last one still at `done`.
-    local gap = math.min(GAP, (done - LEAD) / (#list + 1))
+    local gap = math.min(GAP, (done - lead) / (#list + 1))
     for m = 2, #list - 1 do list[m].tl = math.max(list[m].tl, list[m - 1].tl + gap) end
     for m = #list - 1, 1, -1 do list[m].tl = math.min(list[m].tl, list[m + 1].tl - gap) end
     return list
@@ -293,7 +301,12 @@ end
 -- drop ends (mainAt), each column's last piece lands (doneAt) and the
 -- places are shown (endAt); each column's final total (final) and, as
 -- Apply draws it, its total so far (live).
-function Coins.Plan(frames, players, head, room, paper)
+-- `pace` (the Hype race; nil for the race itself) gives other times:
+-- `lead` and `span` for the first drop, `finaleIn` and `finaleGap` for the
+-- three, `last` more before the most valuable; and with `thrown`, the
+-- first drop's pieces come in from the sides, bigger than they are, while
+-- the three are only drawn once they are down (Hype.lua flies them in).
+function Coins.Plan(frames, players, head, room, paper, pace)
     local top, moneyAll, moneyN = 0, 0, 0
     for _, p in ipairs(players) do
         top = math.max(top, p.market)
@@ -303,7 +316,10 @@ function Coins.Plan(frames, players, head, room, paper)
     local seed = #players
     for _, p in ipairs(players) do seed = seed + p.market * 7 + p.rank * 131 end
     local rnd = Random(seed)
-    local main = LEAD + SPAN
+    local lead = pace and pace.lead or LEAD
+    local main = lead + (pace and pace.span or SPAN)
+    local finaleIn, finaleGap = pace and pace.finaleIn or FINALE_IN, pace and pace.finaleGap or FINALE_GAP
+    local thrown = pace and pace.thrown or false
 
     -- Each column's pieces, and the run's most valuable items (one copy
     -- of an item at most) for the finale.
@@ -336,7 +352,7 @@ function Coins.Plan(frames, players, head, room, paper)
     for k = 1, #finale do
         local piece = finale[#finale - k + 1]
         piece.finale = #finale - k + 1 -- 1: the most valuable
-        piece.tl = main + FINALE_IN + (k - 1) * FINALE_GAP
+        piece.tl = main + finaleIn + (k - 1) * finaleGap + (k == #finale and pace and pace.last or 0)
     end
     table.sort(finale, function(a, b) return a.tl < b.tl end)
     local endAt = #finale > 0 and finale[#finale].tl + FINALE_OUT or main + FINALE_OUT
@@ -355,7 +371,7 @@ function Coins.Plan(frames, players, head, room, paper)
             end
         end
         local done = main - STAGGER * rnd(0, 1)
-        local list = #items + #col.coins > 0 and Time(items, col.coins, col.hidden, done, rnd) or {}
+        local list = #items + #col.coins > 0 and Time(items, col.coins, col.hidden, done, rnd, lead) or {}
         -- What each piece adds to the total as it lands: its worth, with the
         -- copies not shown spread over the first drop's items (or its coins,
         -- or the finale's), so the total ends at the player's.
@@ -421,6 +437,12 @@ function Coins.Plan(frames, players, head, room, paper)
                 piece.wob = rnd(-0.12, 0.12) * (1 - heavy)
                 piece.spin = rnd(-1, 1) * (4 - 3 * heavy)
             end
+            if thrown and piece.finale then
+                piece.ts, piece.zoom = piece.tl, 0
+            elseif thrown then
+                piece.x0 = x1 + (rnd(0, 1) < 0.5 and -1 or 1) * rnd(THROW_MIN, THROW_MAX)
+                piece.zoom = THROW_ZOOM
+            end
             pieces[#pieces + 1] = piece
         end
         doneAt[i] = #list > 0 and list[#list].tl or 0
@@ -485,7 +507,7 @@ function Coins.Plan(frames, players, head, room, paper)
     if plan and plan.frames ~= frames then Coins.Hide() end
     plan = { pieces = pieces, finale = finale, frames = frames, mainAt = main, doneAt = doneAt, endAt = endAt,
              final = final, live = live, top = top, room = room, floor = floor, reach = floor - start,
-             paper = paper }
+             paper = paper, thrown = thrown or nil }
     lastT, lastSound, lastThud = nil, nil, nil
     return plan
 end

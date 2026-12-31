@@ -113,10 +113,11 @@ local function Apply()
     local plan = lay.plan
     local loot = t - HOLD -- how far into the loot
     local down = HOLD + plan.endAt -- when the places are shown
-    local swap = down + lay.pause + OUT -- when the race is gone and the run comes in
+    local out, inn, hype = lay.out or OUT, lay.inn or IN, lay.hype
+    local swap = down + lay.pause + out -- when the race is gone and the run comes in
     local over = t >= swap
     -- Everything fades: the race out, then the run in.
-    content:SetAlpha(over and math.min(1, (t - swap) / IN) or 1 - math.max(0, math.min(1, (t - down - lay.pause) / OUT)))
+    content:SetAlpha(over and math.min(1, (t - swap) / inn) or 1 - math.max(0, math.min(1, (t - down - lay.pause) / out)))
     -- The loot, the totals so far and the bars, put away with the race.
     if not over then
         ns.Coins.Apply(loot, 1, lay.sound)
@@ -143,6 +144,8 @@ local function Apply()
             local emote = "stand"
             if over then
                 emote = c.model.runEmote or "stand"
+            elseif hype then
+                emote = ns.Hype.Emote(lay, i, loot)
             elseif placed then
                 emote = Models.PlaceEmote(p.rank, #lay.players)
             elseif Cheering(i, loot) then
@@ -154,8 +157,11 @@ local function Apply()
         -- once the race is gone, in its place on the podium at its own
         -- height (a receipt torn off at its own length).
         local drop = over and c.offset or 0
+        local x, y = (over and i - 1 or lay.from[i]) * lay.pitch, -drop
+        -- The Hype race shakes the columns, and comes closer for a replay.
+        if hype then x, y = ns.Hype.Place(lay, c, i, x, y, loot, over) end
         c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", (over and i - 1 or lay.from[i]) * lay.pitch, -drop)
+        c:SetPoint("TOPLEFT", x, y)
         if not over then
             c:SetHeight(lay.high)
         elseif lay.paper then
@@ -165,15 +171,20 @@ local function Apply()
         end
         if not lay.paper then c.bg:SetColorTexture(1, 1, 1, lay.tint + (over and p.rank == 1 and 0.04 or 0)) end
     end
-    -- Under the finale, a tension sound; with the places, the fanfare.
-    if lay.sound and not tensed and #plan.finale > 0 and loot >= plan.mainAt and loot < plan.endAt then
-        tensed = true
-        tension = ns.Coins.Play("tension") or true
-    end
-    if tension and loot >= plan.endAt then StopTension() end
-    if t >= down and not fanfare then
-        fanfare = true
-        if lay.sound then ns.Coins.Play("fanfare") end
+    if hype then
+        -- All that lies over the columns, and its own sounds.
+        ns.Hype.Apply(lay, loot, over, t - swap)
+    else
+        -- Under the finale, a tension sound; with the places, the fanfare.
+        if lay.sound and not tensed and #plan.finale > 0 and loot >= plan.mainAt and loot < plan.endAt then
+            tensed = true
+            tension = ns.Coins.Play("tension") or true
+        end
+        if tension and loot >= plan.endAt then StopTension() end
+        if t >= down and not fanfare then
+            fanfare = true
+            if lay.sound then ns.Coins.Play("fanfare") end
+        end
     end
     Details(over and 1 or 0)
 end
@@ -199,10 +210,14 @@ function race.Lay(players, pitch, tall, paper, tint, head)
     for i in ipairs(players) do
         if cols[i].modelFor then models = true end
     end
+    -- The Hype race (Hype.lua, a beta): the same loot at its own pace,
+    -- with all it lays over the columns.
+    local hype = ns.Hype and ns.Hype.On() or false
     lay = { players = players, pitch = pitch, tall = tall, paper = paper, tint = tint, from = from,
             head = head, high = head + room, sound = ns.db.options.ceremonySound,
             pause = models and PAUSE_MODELS or PAUSE,
-            plan = ns.Coins.Plan(frames, players, head, room, paper) }
+            plan = ns.Coins.Plan(frames, players, head, room, paper, hype and ns.Hype.PACE or nil) }
+    if hype then ns.Hype.Lay(lay) end
     detail = nil -- the draw may have made new rows
     for _, c in ipairs(cols) do c.counted = nil end -- and written the totals as they end
     Apply()
@@ -224,6 +239,7 @@ local function Stop()
     driver:Hide()
     curtain:Hide()
     StopTension()
+    if ns.Hype then ns.Hype.Stop() end
     content:SetAlpha(1)
     detail = nil
     Details(1)
@@ -260,7 +276,11 @@ driver:SetScript("OnUpdate", function()
     if not race.on then return end
     if not lay then return end
     startedAt = startedAt or GetTime()
-    if GetTime() - startedAt >= HOLD + lay.plan.endAt + lay.pause + OUT + IN then Finish() else Apply() end
+    if GetTime() - startedAt >= HOLD + lay.plan.endAt + lay.pause + (lay.out or OUT) + (lay.inn or IN) then
+        Finish()
+    else
+        Apply()
+    end
 end)
 driver:SetScript("OnHide", function() race.Cancel() end)
 curtain:SetScript("OnClick", Finish)

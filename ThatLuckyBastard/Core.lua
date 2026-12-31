@@ -173,6 +173,13 @@ ns.OPTION_DEFAULTS = {
     summaryAward = true,    -- each player's award
 }
 
+-- Switches on trial. One is saved only once the player touches it; until
+-- then it follows its default here, so that a later version can turn it
+-- on for everyone who never touched it. ns.Beta gives what it is now.
+ns.BETA = {
+    hype = false, -- the Hype race: the end-of-run race, overreacting (Hype.lua)
+}
+
 -- Fills in the options `o` lacks with their defaults. With `all`, puts
 -- every option back to its default instead.
 -- The accent colours on offer by name; the class colour and the player's
@@ -228,6 +235,17 @@ function ns.FillDefaults(o, all)
             o[key] = value
         end
     end
+    -- A switch on trial goes back to following its default.
+    if all then
+        for key in pairs(ns.BETA) do o[key] = nil end
+    end
+end
+
+-- Whether a switch on trial is on: the player's choice, else its default.
+function ns.Beta(key)
+    local v = db and db.options and db.options[key]
+    if v == nil then return ns.BETA[key] and true or false end
+    return v and true or false
 end
 
 local function Print(msg)

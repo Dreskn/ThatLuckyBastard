@@ -88,6 +88,10 @@ function why.race()
     if why.columns() then return "Needs the Columns layout (Breakdown)." end
     return Opt().sortPlayers ~= "podium" and "Needs Podium order (Breakdown)." or nil
 end
+-- The Hype race is the race, louder: no race, no Hype.
+function why.hype()
+    return why.race() or (not Opt().race and "Race is off.") or nil
+end
 -- Without the race, the awards come up one by one: the sounds and the
 -- screenshot go with either.
 function why.reveal()
@@ -837,7 +841,7 @@ end
 
 do
     local p = NewPage("End of run", { "popupLeave", "chatSummary", "streak", "showAwards", "race", "ceremonySound",
-                                      "ceremonyScreenshot" })
+                                      "ceremonyScreenshot", "hype" })
 
     Section(p, "On leaving", "Leaving a dungeon alive.")
     Boxes(p, {
@@ -850,6 +854,9 @@ do
     Boxes(p, {
         { "Awards", "showAwards", "Hand out awards. /tlb awards lists them." },
         { "Race", "race", "The loot falls in, each item as big as its worth, the three best last.", why.race },
+        -- On trial (ns.BETA): saved only once touched.
+        { "Hype (beta)", function() return ns.Beta("hype") end, function(on) Opt().hype = on end,
+          "The race, overreacting.", why.hype },
     })
     Boxes(p, {
         { "Sounds", "ceremonySound", "While the awards come up.", why.reveal },
