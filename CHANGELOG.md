@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.1
+
+### New
+
+- The meter: a Background slider (Options › Meter) and a cog that opens its options.
+- Tooltips on the main window's buttons.
+
+### Changes
+
+- The end of a run waits for a fight to end, then shows one thing at a time.
+- Price sync: a price far from your own is set aside.
+- `/tlb report` lists the addon's last errors.
+- `/tlb help` fits in eight lines.
+
+### Fixes
+
+- A link clicked again after "No answer" now opens the run.
+- "Is this a new run?" keeps Need and Greed marks.
+- And more.
+
 ## 1.0.0
 
 ### New
