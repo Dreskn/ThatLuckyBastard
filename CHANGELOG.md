@@ -4,15 +4,14 @@
 
 ### New
 
-- The meter: a Background slider (Options › Meter) and a cog that opens its options.
+- Set the meter's background transparency (Options › Meter), and open its options from its cog.
 - Tooltips on the main window's buttons.
 
 ### Changes
 
-- The end of a run waits for a fight to end, then shows one thing at a time.
-- Price sync: a price far from your own is set aside.
-- `/tlb report` lists the addon's last errors.
-- `/tlb help` fits in eight lines.
+- The end of a run waits for the fight to end, then shows one thing at a time.
+- Price sync sets aside a price far from your own.
+- Found a bug? `/tlb report` now lists the addon's last errors.
 
 ### Fixes
 
