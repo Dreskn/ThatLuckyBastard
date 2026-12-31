@@ -113,6 +113,8 @@ local function SplitWith(set)
     local names = {}
     for name in pairs(set) do names[#names + 1] = name end
     ns.SetSplit(run, entry, looter, names)
+    -- Given by a Gargul award until now: from here on it is the player's.
+    if ns.GargulForget then ns.GargulForget(run, entry) end
     Changed()
 end
 

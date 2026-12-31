@@ -40,4 +40,5 @@ News.lua
 Welcome.lua
 Help.lua
 Sync.lua
+Gargul.lua
 Minimap.lua

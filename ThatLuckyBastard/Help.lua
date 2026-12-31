@@ -60,6 +60,7 @@ function ns.ReportText()
     add("Theme %s, layout %s, size %d%%", tostring(db.theme), o.useColumns and (o.mini and "mini" or "columns") or "list",
         (o.scale or 1) * 100 + 0.5)
     add("Prices: %s", ns.PriceSourceName() or "vendor only")
+    if ns.GargulReport then add("%s", ns.GargulReport()) end
     local pinned, packed = 0, 0
     for _, s in ipairs(db.history) do
         if ns.RunField(s, "pinned") then pinned = pinned + 1 end

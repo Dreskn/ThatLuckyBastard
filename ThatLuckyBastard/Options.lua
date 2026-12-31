@@ -760,7 +760,7 @@ end
 ----------------------------------------------------------------------
 
 do
-    local p = NewPage("Loot", { "valueMode", "priceTime", "cats", "countHidden", "syncPrices" }, true)
+    local p = NewPage("Loot", { "valueMode", "priceTime", "cats", "countHidden", "syncPrices", "gargul" }, true)
 
     Section(p, "Price")
     local get, set = Key("valueMode")
@@ -798,6 +798,10 @@ do
     end
     Grid(p, defs, 3, 134)
     Boxes(p, { { "Hidden still count", "countHidden", "Hidden categories still count in every total.", why.hidden } })
+
+    -- Loot a master looter hands out later (Gargul.lua).
+    Section(p, "Master loot")
+    Boxes(p, { { "Gargul awards", "gargul", "An item awarded with Gargul counts for who got it." } })
 end
 
 ----------------------------------------------------------------------

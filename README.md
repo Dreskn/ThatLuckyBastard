@@ -31,6 +31,7 @@ It records what every player in your group loots, puts a gold value on it, and s
 - In a group, players with the addon agree on one auction price per item, so everyone sees the same values. Hidden messages, never chat; Options › Loot turns it off. A price far from your own price addon's is set aside.
 - Bind on Pickup, quest and grey items count at vendor price.
 - A blue dot marks an auction price. Right-click an item to switch its price, ignore it, or split it between players.
+- Master loot: an item awarded with Gargul counts for who got it, not for the master looter who picked it up.
 
 ## Install and use
 

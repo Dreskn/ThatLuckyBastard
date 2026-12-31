@@ -122,6 +122,9 @@ ns.OPTION_DEFAULTS = {
     -- Auction prices agreed with the group by hidden addon messages, so
     -- everyone values an item the same (Sync.lua). Off: none sent, none taken.
     syncPrices = true,
+    -- An item awarded with Gargul (the addon master looters hand loot out
+    -- with) counts for who got it (Gargul.lua). Off: no award is read.
+    gargul = true,
     valueMode = "market",   -- "market" (auction, vendor fallback) or "vendor"
     -- Auction prices as recorded when the loot dropped ("then"), or as
     -- they are today ("now"). Statistics keep what was recorded.
@@ -2091,6 +2094,7 @@ local function Capture(channel, text)
     if not db.capturing or #db.capture >= CAPTURE_MAX then return end
     db.capture[#db.capture + 1] = date("%H:%M:%S") .. " " .. channel .. " " .. text
 end
+ns.Capture = Capture -- Gargul.lua keeps Gargul's lines in group chat
 
 ----------------------------------------------------------------------
 -- Summary used by the window

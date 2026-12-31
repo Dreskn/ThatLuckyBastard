@@ -28,6 +28,9 @@ UnitName YES hooksecurefunc issecretvalue tinsert wipe
 # Price addons, when installed
 Auctionator TSM_API
 
+# Gargul, when installed: its awards are read (Gargul.lua)
+Gargul
+
 # The addon's own: saved data, slash command, named frames, the public table
 SLASH_THATLUCKYBASTARD1 ThatLuckyBastard ThatLuckyBastardDB
 ThatLuckyBastardFrame ThatLuckyBastardMeterFrame ThatLuckyBastard_OnAddonCompartmentClick BINDING_HEADER_THATLUCKYBASTARD BINDING_NAME_THATLUCKYBASTARD_WINDOW BINDING_NAME_THATLUCKYBASTARD_METER BINDING_NAME_THATLUCKYBASTARD_FARM BINDING_NAME_THATLUCKYBASTARD_FARMGO ThatLuckyBastard_Key Settings MenuUtil GetBuildInfo GetLocale
