@@ -20,7 +20,7 @@ local PER_ROW = 5
 local BAR_H = 22       -- a slim title bar, like the meter's
 local FOOT_H = 22      -- the line at the foot: the state, and Say it
 local AUTO_CLOSE = 8   -- seconds the card stays after a call, unless the mouse is on it
-local RESULT_DELAY = 7 -- seconds after leaving before the result, when the race is shown first
+local RESULT_DELAY = 1 -- seconds after the reveal before the result
 local WIDTH = 2 * PAD + PER_ROW * BTN_W + (PER_ROW - 1) * GAP
 local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " -- beside your call, wherever names are
 
@@ -344,7 +344,7 @@ function ns.BetPick(s, name)
     ns.Refresh() -- the mark beside your call, in the windows and the meter
     local token = {}
     closeToken = token
-    C_Timer.After(AUTO_CLOSE, function()
+    ns.After(AUTO_CLOSE, function()
         if closeToken == token and frame:IsShown() and cardRun == s and not frame:IsMouseOver() then frame:Hide() end
     end)
 end
@@ -379,25 +379,36 @@ function ns.BetClose(s)
     if frame:IsShown() and cardRun == s then frame:Hide() end
 end
 
--- Run `s` was left (Core's ShowRunEnd): once the race has been run, the
--- card says how the call turned out.
+-- Run `s` was left, and its reveal is over (Core's end of run): the card
+-- says how the call turned out. True when there is a result to say.
 function ns.BetResult(s)
-    if not (On() and Bettable(s) and Outcome(s)) then return end
+    if not (On() and Bettable(s) and Outcome(s)) then return false end
     local token = {}
     resultToken = token
     local function Result()
         if resultToken ~= token then return end
-        -- The race still running (3D models make it longer): after it.
+        -- A race started since (the window opened on the run again): after it.
         local race = ns.Breakdown and ns.Breakdown.race
-        if race and race.on then return C_Timer.After(1, Result) end
-        -- The next run's card, open for calls (straight into another
-        -- dungeon, or a group change): it stays, and this result waits.
-        if frame:IsShown() and cardRun ~= s and Open(cardRun) then return end
-        Show(s)
+        if race and race.on then return ns.After(1, Result) end
         local o = Outcome(s)
-        if o and o.called and ns.db.options.ceremonySound then ns.PlayKit("IG_QUEST_LIST_COMPLETE", 878) end
+        if not o then return end
+        if o.called and ns.db.options.ceremonySound then ns.PlayKit("IG_QUEST_LIST_COMPLETE", 878) end
+        -- The next run's card, open for calls (straight into another
+        -- dungeon, or a group change): it stays, and this result is said
+        -- as a notice. (Up to 1.0.0 it waited, and was never shown.)
+        if frame:IsShown() and cardRun ~= s and Open(cardRun) then
+            local who = ns.DisplayName(o.winner.name)
+            if ns.Notice then
+                ns.Notice(o.called and "Called it!" or "Your call: wrong",
+                          ("%s is the lucky bastard: %s, %d%% of the loot."):format(who, ns.MoneyPlain(o.winner.market), o.pct),
+                          ns.LOGO)
+            end
+            return
+        end
+        Show(s)
     end
-    C_Timer.After(ns.db.options.popupLeave and RESULT_DELAY or 1, Result)
+    ns.After(RESULT_DELAY, Result)
+    return true
 end
 
 -- Run `s` is filed (Core's FinalizeSession): its call is counted, once,

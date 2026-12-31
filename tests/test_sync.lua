@@ -598,6 +598,7 @@ check(ns.PriceFrom(done, e501) == "Price from Borin Oak.", "kept through the sav
 db.options.ticker, db.options.popupLeave = false, false
 s = NewDungeon()
 for id = 600, 640 do
+    PRICES[ME][id] = nil -- (no price of my own for these: nothing to hold theirs against)
     Get(A, id, true)
 end
 RunTimers()
@@ -728,3 +729,117 @@ end
 print = wasPrint
 check(runs == 24 and bad == 0, ("%d games where one player's first prices are lost: %d ended apart"):format(runs, bad))
 WORLD.inInstance = false
+
+print("-- trust: a price far from my own is set aside")
+Be(ME)
+PRICES = { [ME] = { [500] = 150000, [501] = 600000, [502] = 9000 } }
+AGES = { [ME] = { [500] = 2, [501] = 2, [502] = 2 } }
+Source()
+WORLD.party = { { A, "WARRIOR", "TANK" }, { B, "MAGE", "DAMAGER" } }
+Fire("GROUP_ROSTER_UPDATE")
+NOW = NOW + 3600
+local function Item(run, id)
+    for _, p in pairs(run.players) do
+        for _, e in pairs(p.items) do
+            if tonumber(e.link:match("item:(%d+)")) == id then return e end
+        end
+    end
+end
+local said = {}
+local realPrint = print
+local function Listen(fn)
+    said = {}
+    print = function(text) said[#said + 1] = tostring(text) end
+    fn()
+    print = realPrint
+    return table.concat(said, "\n")
+end
+s = NewDungeon()
+Get(ME, 500)
+check(Price(s, 500) == 150000, "(my own price: 15g)")
+Hear(A, ("P%s,99999990000,0"):format(Key(500))) -- 9,999,999g, as TradeSkillMaster's
+check(Price(s, 500) == 150000, "a price a thousand times mine is not written on the item")
+check(s.sync[Key(500)].by == A and s.sync[Key(500)].far == true, "it stays in the list as the group's, set aside")
+check(ns.PriceFrom(s, Item(s, 500)) == "Borin Oak's price set aside: far from yours.", "the item's tooltip says whose: "
+      .. tostring(ns.PriceFrom(s, Item(s, 500))))
+check(Listen(function() SlashCmdList.THATLUCKYBASTARD("sync") end):find("0 agreed, 0 of them from the group. 1 set aside (far from yours).", 1, true) ~= nil,
+      "/tlb sync counts it: " .. tostring(said[1]))
+check(not ns.PriceAgreed(s, Item(s, 500)), "the item's price is not the group's: Reprice treats it as mine")
+-- The edges: ten times is taken, past it is not, either way.
+Hear(C, ("P%s,1500000,0"):format(Key(500))) -- Aaron: exactly ten times mine
+check(Price(s, 500) == 1500000 and not s.sync[Key(500)].far, "ten times mine is taken")
+EndRun()
+s = NewDungeon()
+Get(ME, 500)
+Hear(A, ("P%s,14999,0"):format(Key(500)))
+check(Price(s, 500) == 150000 and s.sync[Key(500)].far, "under a tenth of mine: set aside too")
+Hear(C, ("P%s,15000,0"):format(Key(500)))
+check(Price(s, 500) == 15000 and not s.sync[Key(500)].far, "a tenth of mine is taken")
+EndRun()
+-- A price heard before the item drops.
+s = NewDungeon()
+Hear(A, ("P%s,99999990000,0"):format(Key(501)))
+Get(B, 501)
+check(Price(s, 501) == 600000 and s.sync[Key(501)].far, "heard before the item dropped: set aside when it does")
+-- What I set aside I do not pass on.
+Get(B, 502)
+Hear(A, ("P%s,9100,0"):format(Key(502)))
+SENT = {}
+Hear(B, "H")
+RunTimers()
+local lists = table.concat(Said("L"), ";")
+check(lists:find(Key(502) .. ",9100,0,Borin Oak", 1, true) ~= nil and not lists:find("99999990000", 1, true),
+      "my list has the price I took, not the one I set aside")
+-- At the end of the run nothing of it is kept.
+EndRun()
+check(not (db.history[1].priceBy or ""):find("99999990000", 1, true) and Item(db.history[1], 501).ah == 600000,
+      "the run is filed with my price, and no trace of theirs")
+
+print("-- trust: with no price of my own, what comes is taken")
+PRICES[ME] = nil
+Source()
+NOW = NOW + 3600
+s = NewDungeon()
+Get(B, 500)
+Hear(A, ("P%s,99999990000,0"):format(Key(500)))
+check(Price(s, 500) == 99999990000 and not s.sync[Key(500)].far, "nothing to hold it against: taken, as before")
+check(ns.PriceFrom(s, Item(s, 500)) == "Price from Borin Oak (TSM).", "and the tooltip says whose price it is")
+EndRun()
+
+print("-- trust: a list quoting me for a price that is not mine")
+PRICES[ME] = { [500] = 150000, [501] = 600000, [502] = 9000 }
+Source()
+NOW = NOW + 3600
+s = NewDungeon()
+Get(B, 502)
+Hear(C, ("P%s,8000,0"):format(Key(502))) -- Aaron's wins over the one I offered
+RunTimers()
+check(s.sync[Key(502)].by == C and Price(s, 502) == 8000, "(the winner here is Aaron's price)")
+NOW = NOW + 10 -- (mine went out a moment ago: not twice within five seconds)
+SENT = {}
+Hear(A, ("L%s,99999990000,0,%s"):format(Key(502), ME))
+RunTimers()
+local mine = Said("P")
+check(#mine == 1 and mine[1] == ("P%s,9000,3"):format(Key(502)), "my own price goes out at once: " .. tostring(mine[1]))
+check(Price(s, 502) == 8000, "and nothing changes here")
+SENT = {}
+Hear(A, ("L%s,99999990000,0,%s"):format(Key(502), ME))
+RunTimers()
+check(#Said("P") == 0, "said once, not at every list (within five seconds)")
+NOW = NOW + 10
+SENT = {}
+Hear(A, ("L%s,9000,3,%s"):format(Key(502), ME))
+RunTimers()
+check(#Said("P") == 0, "a list quoting my real price needs no answer")
+-- On the others' screens my word is the last.
+Be(B)
+PRICES[B] = nil
+Source()
+s = db.active or NewDungeon()
+Get(A, 502)
+Hear(A, ("L%s,99999990000,0,%s"):format(Key(502), ME))
+check(Price(s, 502) == 99999990000, "(someone with no price addon took the price said in my name)")
+Hear(ME, ("P%s,9000,3"):format(Key(502)))
+check(Price(s, 502) == 9000 and s.sync[Key(502)].by == ME, "my own word replaces it there")
+EndRun()
+Be(ME)

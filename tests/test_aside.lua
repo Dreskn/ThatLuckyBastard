@@ -305,9 +305,33 @@ Leave()
 strip.yes.__scripts.OnClick(strip.yes)
 check(db.active == seventh and not seventh.pausedAt and strip.main.glyph == "pause",
       "Yes: the farm runs again")
-check(seventh.dungeons and seventh.dungeons[1].m == 0 and seventh.dungeons[1].t == 300 and Small(strip.dungeons) == "",
-      "a dungeon with nothing of yours still has its line, for its time; the strip has no figure for it")
+-- (1.0.1: up to 1.0.0 it was a 0g line, and its five minutes were on the farm's clock.)
+check(seventh.dungeons == nil and Small(strip.dungeons) == "",
+      "a dungeon nobody looted anything in is not added: no line")
+check(ns.RunDuration(seventh) == 60, "and its time is not on the farm's clock: " .. tostring(ns.RunDuration(seventh)))
 SlashCmdList.THATLUCKYBASTARD("stop")
 RunTimers()
+main:Hide()
+
+print("-- a dungeon where the others looted and you did not keeps its line")
+WORLD.party = { { "Tam Vell", "ROGUE", "DAMAGER" } }
+Fire("GROUP_ROSTER_UPDATE")
+NOW = NOW + 3600
+local eighth = Start()
+NOW = NOW + 60
+Loot(("You receive loot: %s."):format(cloth))
+RunTimers()
+Enter(9406, "Their Keep")
+NOW = NOW + 200
+Loot(("%s receives loot: %s."):format("Tam Vell", cloth))
+RunTimers()
+Leave()
+strip.yes.__scripts.OnClick(strip.yes)
+check(db.active == eighth and eighth.dungeons and #eighth.dungeons == 1 and eighth.dungeons[1].m == 0
+      and eighth.dungeons[1].t == 200, "a line at 0g, with its time: you were there, and got nothing")
+SlashCmdList.THATLUCKYBASTARD("stop")
+RunTimers()
+WORLD.party = {}
+Fire("GROUP_ROSTER_UPDATE")
 
 print(FAILED and (FAILED .. " check(s) FAILED") or "all checks passed (aside)")

@@ -1298,6 +1298,24 @@ local function MakeButton(text, width, onClick, parent)
         if selected then self.tpl:LockHighlight() else self.tpl:UnlockHighlight() end
         self:Paint()
     end
+    -- A tooltip: a title (the label, unless one is given), then one short
+    -- line. `tip`: the line, or a function giving it for a button whose
+    -- meaning changes (Pin, Unpin). The game says nothing for a button
+    -- that is switched off.
+    function b:SetTip(tip, heading)
+        local function Enter(face)
+            GameTooltip:SetOwner(face, "ANCHOR_TOP")
+            GameTooltip:AddLine(heading or self.label)
+            GameTooltip:AddLine(type(tip) == "function" and tip(self) or tip, 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end
+        local function Leave() GameTooltip:Hide() end
+        for _, face in ipairs({ self.tpl, self.flat }) do
+            face:SetScript("OnEnter", Enter)
+            face:SetScript("OnLeave", Leave)
+        end
+        return self
+    end
     b:Paint()
     ns.OnAccent(function() b:Paint() end)
     if not parent then buttons[#buttons + 1] = b end
@@ -1316,6 +1334,8 @@ local older = MakeButton("< Older", 70, function() Step(1) end)
 older:SetPoint("BOTTOMLEFT", 12, 10)
 local newer = MakeButton("Newer >", 70, function() Step(-1) end)
 newer:SetPoint("LEFT", older, "RIGHT", 4, 0)
+older:SetTip("The run before this one.", "Older")
+newer:SetTip("The run after this one.", "Newer")
 
 -- Pin: the run on show is never deleted, whatever clears the history.
 -- Delete: remove just that run (asks first; not for a pinned run).
@@ -1329,6 +1349,9 @@ deleteBtn:SetTextColor(1, 0.36, 0.32)
 -- names (Lua allows 200).
 deleteBtn.reprice = MakeButton("Reprice", 70, function() ns.AskRepriceRun(currentRun) end)
 deleteBtn.reprice:SetPoint("LEFT", deleteBtn, "RIGHT", 4, 0)
+pinBtn:SetTip(function(b) return b.label == "Unpin" and "This run can be deleted again." or "This run is never deleted." end)
+deleteBtn:SetTip("Deletes this run. Asks first.")
+deleteBtn.reprice:SetTip("Today's auction prices on this run. Asks first.")
 
 -- Bottom right, what is about the whole addon rather than the run on
 -- show: Statistics (the tables over all runs) and the cogwheel that opens
@@ -1338,6 +1361,7 @@ local RIGHT_EDGE = -24 -- right margin of the buttons on the right, clear of the
 local COG = 22         -- the cogwheel's side, as high as a button
 local statsBtn = MakeButton("Statistics", 80, function() ns.ToggleBrowse() end)
 statsBtn:SetPoint("BOTTOMRIGHT", RIGHT_EDGE - COG - 4, 10)
+statsBtn:SetTip("Every run together: dungeons, records, luck, regulars, drops.")
 
 local versionLabel = ui:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 versionLabel:SetPoint("RIGHT", statsBtn, "LEFT", -10, 0)
@@ -1372,6 +1396,12 @@ f.farmBtn = TopButton("Farm", function() ns.ToggleFarmStrip() end) -- the farm s
 local betBtn = TopButton("Bet", function() ns.ToggleBet(ns.ViewedRun()) end)
 local shareBtn = MakeButton("Share", TOP_W, function() ns.ToggleShare(ns.ViewedRun()) end)
 shareBtn.loud = true -- a red key in the Receipt theme
+pageBtn:SetTip("This run as a mock newspaper.")
+analysisBtn:SetTip("This run's timeline, rolls and numbers.")
+f.meterBtn:SetTip("A small live window, like a damage meter.")
+f.farmBtn:SetTip("The tracker for farming outside dungeons.")
+betBtn:SetTip("Your call on this run's lucky bastard.")
+shareBtn:SetTip("A link or a summary in chat, or a code. Only when you click.")
 
 -- Placed in Render, after the last button shown (Bet may be hidden); in
 -- the list view only.
@@ -1385,6 +1415,7 @@ local expandAll = MakeButton("Expand all", TOP_W, function()
     for name in pairs(s.players) do expanded[name] = anyClosed or nil end
     Render()
 end)
+expandAll:SetTip("Opens every player's loot, or closes it.")
 
 local runLabel = ui:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 runLabel:SetPoint("LEFT", deleteBtn.reprice, "RIGHT", 10, 0)
@@ -1504,7 +1535,7 @@ function ns.OnRunShown(fn)
     runFollowers[#runFollowers + 1] = fn
 end
 
-function Render()
+local function RenderNow()
     local o = ns.db.options
     drawing = true
     wipe(drawCache)
@@ -1722,6 +1753,17 @@ function Render()
     end
 end
 
+-- A fault in a redraw is noted (ns.Fault) and leaves nothing behind: the
+-- next redraw starts as any other.
+function Render()
+    local ok, err = pcall(RenderNow)
+    if not ok then
+        drawing = false
+        wipe(drawCache)
+        ns.Fault(err, "redraw")
+    end
+end
+
 local PLAYER_ROW_EXTRA = 14 -- player rows are taller, to hold the picture
 
 -- `top`: room to leave above the first line (see ShowBackButton).
@@ -1838,7 +1880,7 @@ function ns.Refresh()
     if ns.FarmRefresh then ns.FarmRefresh() end   -- and so does the farm strip
     if pending or not f:IsShown() then return end
     pending = true
-    C_Timer.After(REFRESH_DELAY, function()
+    ns.After(REFRESH_DELAY, function()
         pending = false
         if f:IsShown() then Render() end
     end)
@@ -1882,6 +1924,14 @@ end
 
 function ns.ToggleWindow()
     if f:IsShown() then f:Hide() else ns.ShowWindow() end
+end
+
+-- Is a run's end being revealed right now: the race, or the award cards
+-- coming up one after another? (Core holds the rest of an end of run
+-- back until it is over.)
+function ns.Revealing()
+    if not f:IsShown() then return false end
+    return reveal.pending or GetTime() < reveal.ends or (ns.Racing ~= nil and ns.Racing()) or false
 end
 
 -- Opens the window on one particular run (used by the statistics).

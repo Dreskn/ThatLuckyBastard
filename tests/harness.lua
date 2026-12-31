@@ -187,8 +187,13 @@ SlashCmdList = {}
 -- The confirmations asked for: { which, a, b, data }. Answering one is
 -- calling StaticPopupDialogs[which].OnAccept.
 POPUPS = {}
+-- Questions answered Yes as they are asked: /tlb stop's "End this run
+-- now?", which most suites end their runs with. A test of the question
+-- itself empties this.
+AUTO_YES = { THATLUCKYBASTARD_END_RUN = true }
 function StaticPopup_Show(which, a, b, data)
     POPUPS[#POPUPS + 1] = { which = which, a = a, b = b, data = data }
+    if AUTO_YES[which] then StaticPopupDialogs[which].OnAccept() end
     return NewWidget("StaticPopup")
 end
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
@@ -211,8 +216,32 @@ function SetPortraitTexture(tex, unit) PICTURES[#PICTURES + 1] = "portrait:" .. 
 CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
 function GetRealZoneText() return "Somewhere" end
 
+-- The game's error handler. A fault the addon catches and hands on (ns.Fault)
+-- fails the suite, as it did before it was caught; a test of the faults
+-- themselves puts its own function here.
+ERROR_HANDLER = function(err) error(err, 0) end
+function geterrorhandler() return ERROR_HANDLER end
+
 TIMERS = {}
 C_Timer = { After = function(delay, fn) TIMERS[#TIMERS + 1] = fn end }
+-- The end of a run plays out: its reveal is over (time passes), and what
+-- waited for it has come (the bet's result, a notice).
+function EndPlays()
+    -- A race going on runs its course: a frame to start its clock, then
+    -- one long after its end.
+    local function Race()
+        for _, w in ipairs(FRAMES) do
+            if rawget(w, "raceDriver") and w.__shown and w.__scripts.OnUpdate then w.__scripts.OnUpdate(w, 0.01) end
+        end
+    end
+    Race()
+    NOW = NOW + 300
+    Race()
+    RunTimers()
+    NOW = NOW + 5
+    RunTimers()
+end
+
 function RunTimers()
     for round = 1, 20 do
         if #TIMERS == 0 then return end

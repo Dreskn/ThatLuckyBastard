@@ -28,7 +28,7 @@ It records what every player in your group loots, puts a gold value on it, and s
 ## How loot is valued
 
 - Vendor prices come from the game. Auction prices come from TradeSkillMaster or [Auctionator](https://www.curseforge.com/wow/addons/auctionator), if you have one of them.
-- In a group, players with the addon agree on one auction price per item, so everyone sees the same values. Hidden messages, never chat; Options › Loot turns it off.
+- In a group, players with the addon agree on one auction price per item, so everyone sees the same values. Hidden messages, never chat; Options › Loot turns it off. A price far from your own price addon's is set aside.
 - Bind on Pickup, quest and grey items count at vendor price.
 - A blue dot marks an auction price. Right-click an item to switch its price, ignore it, or split it between players.
 
@@ -53,6 +53,10 @@ The minimap button does the same: left-click for the window, right-click for a m
 - Quest rewards (except on a farm), trades and crafted items are not counted.
 - Auction prices are taken as they are, so one unrealistic listing can distort a run.
 - Built for WoW Forever (interface 16001). The addon's text is in English only.
+
+## Feedback
+
+Found a bug, or have an idea? [Open an issue](https://github.com/Dreskn/ThatLuckyBastard/issues) on GitHub, or leave a comment on the CurseForge page. `/tlb report` gives your version and settings to paste in, with no names in it.
 
 ## More
 

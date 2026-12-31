@@ -494,6 +494,110 @@ RunTimers()
 NOW = NOW + 700
 for i = 2, #chunks do Part("Slow Una", "uuu", i) end
 check(not Arrived("uuu"), "after ten minutes the parts are let go")
+
+print("-- clicked again after 'No answer': two answers are never joined")
+-- The run as it stood when first asked for, and as it stands at the
+-- second click: more loot (another count of parts), or as much (the same
+-- count, other content).
+local function Their(change)
+    local savedOwner, savedMoney = run.owner, run.players["Mira Vale"].money
+    run.owner = "Lichy Val"
+    change()
+    local out = ns.EncodeRun(run)
+    run.owner, run.players["Mira Vale"].money = savedOwner, savedMoney
+    return out
+end
+local function Chunks(text)
+    local list = {}
+    for i = 1, math.ceil(#text / 236) do list[i] = text:sub((i - 1) * 236 + 1, i * 236) end
+    return list
+end
+local function Send(from, rid, list, i) Fire("CHAT_MSG_ADDON", "TLB", ("D%s,%d,%d,%s"):format(rid, i, #list, list[i]), "WHISPER", from) end
+local function Got(rid)
+    for _, s in ipairs(db.shared) do
+        if ns.RunField(s, "shareId") == rid then return s end
+    end
+end
+local old = Chunks(theirs)
+local same = Chunks(Their(function() run.players["Mira Vale"].money = (run.players["Mira Vale"].money or 0) + 1 end))
+local longer = Chunks(theirs .. ("x"):rep(236 * 2)) -- only its count matters here
+check(#same == #old and same[#same] ~= old[#old], "(a changed run of as many parts, and one of more)")
+-- The same count: the old first part must not end up in the new run.
+wipe(db.shared)
+notices = {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:vvv:Slow Vic")
+Send("Slow Vic", "vvv", old, 1)
+if #old > 2 then Send("Slow Vic", "vvv", old, #old) end
+NOW = NOW + 20
+RunTimers()
+check(noticed("No answer from Slow Vic"), "(given up on, parts in hand)")
+SetItemRef("addon:ThatLuckyBastard:run:vvv:Slow Vic")
+notices = {}
+for i = 1, #same do Send("Slow Vic", "vvv", same, i) end
+local arrived = Got("vvv")
+check(arrived ~= nil and not noticed("could not be read"), "the new answer arrives whole: " .. tostring(notices[#notices]))
+check(arrived and arrived.players["Mira Vale"].money == (run.players["Mira Vale"].money or 0) + 1,
+      "and it is the run as it stands now, not a mix with the old parts")
+-- Another count of parts: up to 1.0.0 every part was refused, ten minutes long.
+wipe(db.shared)
+notices = {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:www:Slow Wim")
+Send("Slow Wim", "www", longer, 1)
+Send("Slow Wim", "www", longer, #longer) -- (a part the new answer has no place for)
+NOW = NOW + 20
+RunTimers()
+SetItemRef("addon:ThatLuckyBastard:run:www:Slow Wim")
+for i = 1, #old do Send("Slow Wim", "www", old, i) end
+check(Got("www") ~= nil, "a new answer with another count of parts is taken, not refused")
+-- Old parts with no counterpart yet when the count is reached: the mix is
+-- not read as a run, the old ones go, and the new answer's rest completes it.
+wipe(db.shared)
+notices = {}
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:xxx:Slow Xan")
+for i = 2, #old do Send("Slow Xan", "xxx", old, i) end -- all but the first
+NOW = NOW + 20
+RunTimers()
+SetItemRef("addon:ThatLuckyBastard:run:xxx:Slow Xan")
+notices = {}
+Send("Slow Xan", "xxx", same, 1)
+check(Got("xxx") == nil and not noticed("could not be read"), "old parts and one new part make the count: not taken for a run, no error said")
+for i = 2, #same do Send("Slow Xan", "xxx", same, i) end
+arrived = Got("xxx")
+check(arrived and arrived.players["Mira Vale"].money == (run.players["Mira Vale"].money or 0) + 1,
+      "the rest of the new answer completes it: the run as it stands now")
+-- In any order, as ever.
+wipe(db.shared)
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:qqq:Slow Quin")
+Send("Slow Quin", "qqq", old, 1)
+NOW = NOW + 20
+RunTimers()
+SetItemRef("addon:ThatLuckyBastard:run:qqq:Slow Quin")
+for i = #same, 1, -1 do Send("Slow Quin", "qqq", same, i) end
+arrived = Got("qqq")
+check(arrived and arrived.players["Mira Vale"].money == (run.players["Mira Vale"].money or 0) + 1,
+      "the new answer backwards, over an old part: still the new run")
+-- A part said twice in a row changes nothing.
+wipe(db.shared)
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:yyy:Slow Yan")
+Send("Slow Yan", "yyy", old, 1)
+Send("Slow Yan", "yyy", old, 1)
+for i = 2, #old do Send("Slow Yan", "yyy", old, i) end
+check(Got("yyy") ~= nil, "a part said twice in a row is taken once")
+-- The first answer's late parts still complete it (its sender was in a fight).
+wipe(db.shared)
+NOW = NOW + 5
+SetItemRef("addon:ThatLuckyBastard:run:zzz:Slow Zed")
+Send("Slow Zed", "zzz", old, 1)
+NOW = NOW + 20
+RunTimers()
+SetItemRef("addon:ThatLuckyBastard:run:zzz:Slow Zed")
+for i = 2, #old do Send("Slow Zed", "zzz", old, i) end
+check(Got("zzz") ~= nil, "and the first answer's late parts still complete it")
 ns.Notice = realNotice
 
 print("-- shared runs take their place by date")

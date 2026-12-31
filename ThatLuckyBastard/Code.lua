@@ -843,6 +843,31 @@ end
 
 local LISTS = { "history", "shared" }
 
+-- A run that does not pack because of what older versions left in it is
+-- put right, once: roll figures of someone no longer among its players (a
+-- farm switched to solo), and an auction price with a fraction of a
+-- copper (a price addon's average). True when something changed.
+local function Mend(s)
+    local changed = false
+    if type(s.rollStats) == "table" then
+        for name in pairs(s.rollStats) do
+            if not s.players[name] then
+                s.rollStats[name] = nil
+                changed = true
+            end
+        end
+    end
+    for _, p in pairs(s.players) do
+        for _, e in pairs(type(p.items) == "table" and p.items or {}) do
+            if type(e.ah) == "number" and e.ah % 1 ~= 0 then
+                e.ah = math.floor(e.ah + 0.5)
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
 ----------------------------------------------------------------------
 -- Unpacked when first read
 --
@@ -948,8 +973,11 @@ end
 -- When the game is about to save: every finished run that packs becomes
 -- its record. A record stands in for its run until the game is gone
 -- (anything still reading the run finds it behind the record); only the
--- record's own values are saved.
+-- record's own values are saved. A run that does not pack is saved as
+-- the table it is, and why is counted for the report (db.packFails: by
+-- reason, a field's name).
 function ns.PackRuns(db)
+    db.packFails = nil
     for _, key in ipairs(LISTS) do
         local list = db[key]
         -- A run that turned out unreadable is kept in db.unread already.
@@ -959,8 +987,16 @@ function ns.PackRuns(db)
         -- A record never unpacked is saved as it is.
         for i, s in ipairs(list) do
             if type(s) == "table" and not IsPacked(s) and type(s.players) == "table" then
-                local ok, record = pcall(ns.PackRun, s)
-                if ok and record then list[i] = setmetatable(record, { __index = s }) end
+                local ok, record, why = pcall(ns.PackRun, s)
+                if ok and not record and Mend(s) then ok, record, why = pcall(ns.PackRun, s) end
+                if ok and record then
+                    list[i] = setmetatable(record, { __index = s })
+                else
+                    if not ok then ns.Fault(record, "packing", true) end
+                    why = ok and tostring(why or "?"):sub(1, 40) or "error"
+                    db.packFails = db.packFails or {}
+                    db.packFails[why] = (db.packFails[why] or 0) + 1
+                end
             end
         end
     end

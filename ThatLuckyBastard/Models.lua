@@ -143,7 +143,7 @@ local function Catch(name, unit)
     model:SetFacing(0)
     model.caughtAt = GetTime()
     model.anim = nil
-    C_Timer.After(0.25, function() Again(model) end) -- in case the model came in after it
+    ns.After(0.25, function() Again(model) end) -- in case the model came in after it
     return model
 end
 

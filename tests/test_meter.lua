@@ -348,7 +348,7 @@ check(mtitle.__font == "GameFontHighlight" and tp[1] == "LEFT" and tp[3] == "TOP
       and mtitle.__justify == "LEFT"
       and scroll.__points[1][2] == 4 and scroll.__points[1][3] == -TOP - 4,
       "Modern: a slim title bar, 22 high, a smaller title in the middle of it, the rows close under it")
-check(Crosses(meter) == "12x12 14x14 18x18 20x16" and Crosses(main):find("24x24", 1, true) and Crosses(main):find("24x22", 1, true)
+check(Crosses(meter) == "12x12 14x14 14x14 18x18 20x16" and Crosses(main):find("24x24", 1, true) and Crosses(main):find("24x22", 1, true)
       and not Crosses(main):find("18x18", 1, true),
       "a smaller cross than the other windows' (" .. Crosses(meter) .. ")")
 local plain, _, plainTitle, plainSkins = ns.MakeWindow("ThatLuckyBastardPlainTest", 300, 200, "HIGH", false)
@@ -464,5 +464,76 @@ check(meter:GetHeight() == Tall(8), "a height from before comes to whole rows")
 meter:Hide()
 Fire("PLAYER_LOGOUT")
 check(SAVED.meter.shown == nil, "shut at logout, it stays shut")
+
+print("-- the cog: the options, on the meter's page")
+local cog
+for _, w in ipairs(FRAMES) do
+    if rawget(w, "meterCog") then cog = w end
+end
+meter:Show()
+main:Hide()
+ThatLuckyBastardOptionsFrame:Hide()
+check(cog ~= nil and not cog:IsShown(), "a cog beside the padlock, out of sight like it")
+meter.__over = true
+Tick(0.01)
+check(cog:IsShown() and cog.__points[1][1] == "RIGHT" and cog.__points[1][2] == lock, "the mouse over the meter shows it, left of the padlock")
+TIP = {}
+cog.__scripts.OnEnter(cog)
+check(TIP[1] == "Options" and TIP[2] == "The meter's page.", "its tooltip says where it leads")
+cog.__scripts.OnLeave(cog)
+cog.__scripts.OnClick(cog)
+local page
+for _, p in ipairs(ns.OPTION_PAGES) do
+    if p.name == "Meter" then page = p end
+end
+check(ThatLuckyBastardOptionsFrame:IsShown() and page and page:IsShown(), "a click opens the options on the Meter page")
+check(not main:IsShown(), "without the main window: the meter is what the page is about")
+ns.SetTheme("receipt")
+check(Is(cog.icon.__tint, 0.165, 0.153, 0.141), "in ink on the Receipt's paper, like the padlock")
+ns.SetTheme("modern")
+
+print("-- how solid the background is")
+local slider
+for _, w in ipairs(FRAMES) do
+    if w.__kind == "Slider" and rawget(w, "tipTitle") == "Background" then slider = w end
+end
+local function Skins()
+    local list = {}
+    for _, w in ipairs(FRAMES) do
+        if rawget(w, "__parent") == meter and w.__kind == "Frame" and rawget(w, "__alpha") ~= nil then
+            list[#list + 1] = w.__alpha
+        end
+    end
+    return list
+end
+check(db.options.meterBack == 1 and slider ~= nil, "solid to begin with; a Background slider on the Meter page")
+local s = Enter(7801, "Clear Keep")
+Picks("me", five)
+ns.Rerender()
+local _, rows = Rows()
+local row = rows and rows[1]
+slider.__scripts.OnValueChanged(slider, 0.42)
+check(db.options.meterBack == 0.4, "the slider moves in steps of 5%: " .. tostring(db.options.meterBack))
+local alphas = Skins()
+local all = #alphas >= 3
+for _, a in ipairs(alphas) do
+    if a ~= 0.4 then all = false end
+end
+check(all, ("the meter's skins fade with it, in every theme (%d)"):format(#alphas))
+local any
+for _, w in ipairs(FRAMES) do
+    if rawget(w, "meterRow") and w:IsShown() then any = w end
+end
+check(any and math.abs(any.bg.__color[4] - 0.04 * 0.4) < 0.0001, "and the rows' own ground")
+check(any and any.bar.__color[4] == 0.6 and (any.label.__alpha or 1) == 1, "the bars and the names stay as they are")
+slider.__scripts.OnValueChanged(slider, 0)
+check(db.options.meterBack == 0 and Skins()[1] == 0, "down to nothing")
+StaticPopupDialogs.THATLUCKYBASTARD_DEFAULTS.OnAlt()
+check(db.options.meterBack == 1, "Defaults on the Meter page: solid again")
+ThatLuckyBastardOptionsFrame:Hide()
+Stop()
+meter.__over = false
+Tick(0.01)
+meter:Hide()
 
 print(FAILED and (FAILED .. " check(s) FAILED") or "all checks passed (meter)")

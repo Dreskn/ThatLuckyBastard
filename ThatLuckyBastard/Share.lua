@@ -133,7 +133,7 @@ function Pump()
             heldLanes[to] = true
             if not holding then
                 holding = true
-                C_Timer.After(HOLD, function()
+                ns.After(HOLD, function()
                     holding = false
                     Release()
                 end)
@@ -145,7 +145,7 @@ function Pump()
     end
     if not ticking and (order[1] or tokens < BURST) then
         ticking = true
-        C_Timer.After(PACE, Tick)
+        ns.After(PACE, Tick)
     end
 end
 
@@ -186,7 +186,10 @@ end
 -- Asking for a run, and answering
 ----------------------------------------------------------------------
 
-local incoming = {} -- ["name#id"] = a run being received: { from, id, parts, got, total, at }
+-- ["name#id"] = a run being received: { from, id, parts, got, total, at },
+-- and `ask`, how many times it was asked for again, with `asked[i]`, the
+-- `ask` part i came or was last confirmed in.
+local incoming = {}
 -- A run given up on, kept a while with the parts it has: the rest may
 -- still come (its sender in a fight sends nothing until it is over).
 local stalled = {}  -- ["name#id"] = the same, with stalledAt
@@ -194,7 +197,7 @@ local STALL_KEPT = 600
 local DrawList      -- the list of shared runs, defined with its window
 
 local function Watch(key)
-    C_Timer.After(TIMEOUT, function()
+    ns.After(TIMEOUT, function()
         local want = incoming[key]
         if not want then return end
         -- My own request has not left yet (a fight): the wait starts when it does.
@@ -237,6 +240,12 @@ function ns.RequestRun(from, id)
         end
         return
     end
+    -- Posted by another of your characters: the run is here, recorded by
+    -- them. (Up to 1.0.0 that character, offline, was whispered.)
+    local own = OwnRun(id)
+    if own and own ~= ns.FarmAside() and Plain(ns.RunField(own, "owner") or "") == Plain(from) then
+        return ns.ShowRun(own)
+    end
     for _, s in ipairs(ns.db.shared) do
         if ns.RunField(s, "shareId") == id and Plain(ns.RunField(s, "sharedBy") or "") == Plain(from) then
             return ns.ShowRun(s)
@@ -244,7 +253,10 @@ function ns.RequestRun(from, id)
     end
     local key = Plain(from) .. "#" .. id
     if incoming[key] then return end -- already asked
-    if not Resume(key) then
+    local again = Resume(key)
+    if again then
+        again.ask = (again.ask or 0) + 1 -- what it holds is from before this click (see Receive)
+    else
         incoming[key] = { from = from, id = id, parts = {}, got = 0, at = GetTime() }
         Watch(key)
     end
@@ -281,7 +293,34 @@ local function Receive(from, id, part, total, chunk)
     local want = incoming[key] or Resume(key)
     if not want then return end -- nothing was asked for
     part, total = tonumber(part), tonumber(total)
-    if total < 1 or total > MAX_PARTS or part < 1 or part > total or (want.total and want.total ~= total) then return end
+    if total < 1 or total > MAX_PARTS or part < 1 or part > total then return end
+    -- Parts of two answers are never joined. The link clicked again after
+    -- "No answer" (want.ask counts those) may bring a second answer, of a
+    -- run that changed meanwhile: parts held from before that click are
+    -- only trusted until something says otherwise. Another count of
+    -- parts, or other text for a part already held, says so: they go.
+    -- (Up to 1.0.0 the two were mixed into a code that could not be read,
+    -- or the new answer was refused for its count, ten minutes long.)
+    -- Parts may come in any order, as before.
+    local ask = want.ask or 0
+    want.asked = want.asked or {}
+    local function DropOlder()
+        for i, when in pairs(want.asked) do
+            if when < ask then
+                want.parts[i], want.asked[i] = nil, nil
+                want.got = want.got - 1
+            end
+        end
+    end
+    if want.total and want.total ~= total then
+        want.parts, want.asked, want.got, want.total = {}, {}, 0, nil
+    elseif want.parts[part] and want.parts[part] ~= chunk then
+        DropOlder()
+        if want.parts[part] then -- (of this same asking: the later word stands)
+            want.parts[part], want.asked[part] = nil, nil
+            want.got = want.got - 1
+        end
+    end
     if not want.total then
         Notice(("Receiving the run from %s"):format(ns.DisplayName(Plain(want.from))),
                ("About %d seconds."):format(math.max(total - BURST, 1) * PACE + 0.5))
@@ -291,12 +330,20 @@ local function Receive(from, id, part, total, chunk)
         want.parts[part] = chunk
         want.got = want.got + 1
     end
+    want.asked[part] = ask
     if want.got < total then return end
-    incoming[key] = nil
-    local s, err = ns.ImportCode(table.concat(want.parts), want.from)
+    local s, err = ns.ImportCode(table.concat(want.parts, "", 1, total), want.from)
     if not s then
+        -- Whole, yet unreadable, with parts from before the last click
+        -- among them: those were the old answer's. The new one's are
+        -- still coming.
+        local before = want.got
+        DropOlder()
+        if want.got < before then return end
+        incoming[key] = nil
         return Notice(("The run from %s could not be read"):format(ns.DisplayName(Plain(want.from))), err)
     end
+    incoming[key] = nil
     s.shareId = id
     ns.ShowRun(s)
     DrawList()
@@ -707,7 +754,10 @@ function ns.NameSuggestions(text, max)
     local out = {}
     if text == "" then return out end
     local ok, list = pcall(Candidates) -- a fault in a list of names must never break the box
-    if not ok then return out end
+    if not ok then
+        ns.Fault(list, "names", true)
+        return out
+    end
     for _, c in ipairs(list) do
         local lower = c.name:lower()
         local fits = lower ~= text and lower:sub(1, #text) == text
@@ -803,7 +853,7 @@ nameBox:SetScript("OnEditFocusGained", UpdatePrompt)
 nameBox:SetScript("OnEditFocusLost", function()
     UpdatePrompt()
     -- Not at once: a click on the list takes the focus away first.
-    C_Timer.After(0.2, function()
+    ns.After(0.2, function()
         if not nameBox:HasFocus() then HideSuggestions() end
     end)
 end)

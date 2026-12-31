@@ -14,8 +14,11 @@ local _, ns = ...
 -- as big as it was, locked and open if it was, from one session to the
 -- next (db.meter). Its height is always whole rows; rows that do not fit
 -- are a turn of the mouse wheel away. The options say whether a row shows
--- the rank, the share and the award, and whether the meter opens by
--- itself as a run starts and shuts as you leave (see ns.MeterAuto). Its
+-- the rank, the share and the award, how solid its background is (its
+-- skin, title bar and the rows' own ground fade; bars, names and figures
+-- stay), and whether the meter opens by itself as a run starts and shuts
+-- as you leave (see ns.MeterAuto). A cog beside the padlock opens that
+-- page of the options. Its
 -- title bar is slimmer than the other windows', and names the dungeon the
 -- way players do: RFC, SFK, ZF.
 
@@ -153,18 +156,19 @@ local function Paint(r, theme, o)
     local c = p.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
     local cr, cg, cb = c and c.r or 0.6, c and c.g or 0.6, c and c.b or 0.6
     local paper = theme == "receipt"
+    local back = o.meterBack or 1 -- the rows' ground fades with the window's (the option)
     if theme == "classic" then
         r.bar:SetTexture(BAR)
         r.bar:SetVertexColor(cr, cg, cb, 0.9)
-        r.bg:SetColorTexture(0, 0, 0, 0.35)
+        r.bg:SetColorTexture(0, 0, 0, 0.35 * back)
     elseif paper then
         r.bar:SetColorTexture(ns.INK[1], ns.INK[2], ns.INK[3], 0.16)
         r.bar:SetVertexColor(1, 1, 1, 1)
-        r.bg:SetColorTexture(ns.PAPER[1], ns.PAPER[2], ns.PAPER[3], 1)
+        r.bg:SetColorTexture(ns.PAPER[1], ns.PAPER[2], ns.PAPER[3], back)
     else
         r.bar:SetColorTexture(cr, cg, cb, 0.6)
         r.bar:SetVertexColor(1, 1, 1, 1)
-        r.bg:SetColorTexture(1, 1, 1, 0.04)
+        r.bg:SetColorTexture(1, 1, 1, 0.04 * back)
     end
     local font = paper and "ThatLuckyBastardReceiptInk" or "GameFontHighlightSmall"
     local strong = paper and ns.INK or { 1, 1, 1 }
@@ -208,6 +212,10 @@ function Draw()
     local flat, t = ns.ApplyWindowTheme(skins, title)
     top = t
     local theme = ns.ThemeName()
+    -- How solid the background is: the theme's skin (ground, title bar,
+    -- cross), not what is drawn on it.
+    local back = ns.db.options.meterBack or 1
+    for _, skin in pairs(skins) do skin:SetAlpha(back) end
     scroll:ClearAllPoints()
     scroll:SetPoint("TOPLEFT", PAD, top - PAD)
     scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
@@ -321,7 +329,7 @@ local pending = false
 function ns.MeterRefresh()
     if pending or not frame:IsShown() then return end
     pending = true
-    C_Timer.After(0.1, function()
+    ns.After(0.1, function()
         pending = false
         if frame:IsShown() then Draw() end
     end)
@@ -364,9 +372,10 @@ frame:SetScript("OnDragStop", function(self)
     Save()
 end)
 
--- The corner: the grip that sizes the window and, beside it, the padlock.
--- Both sit over the last row, so they show only while the mouse is over
--- the meter (or the grip is held); locked, the grip stays away.
+-- The corner: the grip that sizes the window and, beside it, the padlock
+-- and a cog (the options, on the meter's page). They sit over the last
+-- row, so they show only while the mouse is over the meter (or the grip
+-- is held); locked, the grip stays away.
 do
     local corner = {}
     frame.corner = corner
@@ -416,11 +425,35 @@ do
         GameTooltip:Hide()
     end)
 
+    local cog = CreateFrame("Button", nil, ui)
+    cog.meterCog = true
+    cog:SetSize(CORNER + 2, CORNER + 2)
+    cog:SetPoint("RIGHT", lock, "LEFT", -1, 0)
+    cog:SetFrameLevel(level)
+    cog.icon = cog:CreateTexture(nil, "OVERLAY")
+    cog.icon:SetTexture("Interface\\AddOns\\ThatLuckyBastard\\Media\\gear")
+    cog.icon:SetSize(CORNER, CORNER)
+    cog.icon:SetPoint("CENTER")
+    cog.icon:SetAlpha(0.75)
+    cog:SetScript("OnEnter", function(self)
+        self.icon:SetAlpha(1)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Options")
+        GameTooltip:AddLine("The meter's page.", 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    cog:SetScript("OnLeave", function(self)
+        self.icon:SetAlpha(0.75)
+        GameTooltip:Hide()
+    end)
+    cog:SetScript("OnClick", function() ns.ShowOptions("Meter", true) end)
+
     local shown = false -- the corner on show
     function corner.Show(on)
         shown = on
         local locked = Locked()
         lock:SetShown(on)
+        cog:SetShown(on)
         grip:SetShown(on and not locked)
         lock.icon:SetTexCoord(locked and 0 or 0.5, locked and 0.5 or 1, 0, 1)
     end
@@ -428,6 +461,7 @@ do
     function corner.Paint(theme)
         local ink = theme == "receipt" and ns.INK or { 1, 1, 1 }
         lock.icon:SetVertexColor(ink[1], ink[2], ink[3], 1)
+        cog.icon:SetVertexColor(ink[1], ink[2], ink[3], 1)
     end
     -- At every frame (the clock): shown while the mouse is over the meter.
     function corner.Follow()

@@ -404,13 +404,16 @@ local q2 = db.active
 Loot(("You receive loot: %s."):format(green))
 NOW = NOW + 600
 leave()
-check(notices == 1, "leaving the second run with the same group: a streak notice")
+check(notices == 0, "leaving the second run with the same group: nothing while the reveal plays")
+EndPlays()
+check(notices == 1, "then a streak notice")
 NOW = NOW + 60
 enter(11, "Queue Two") -- back in, to repair say
 check(db.active == q2, "coming back continues the run")
 ThatLuckyBastardFrame:Hide()
 NOW = NOW + 60
 leave()
+EndPlays()
 check(ThatLuckyBastardFrame:IsShown() and notices == 1, "leaving again opens the window, but no second notice")
 ns.Notice = realNotice
 

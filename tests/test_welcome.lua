@@ -130,7 +130,7 @@ local function Run(id)
     RunTimers()
     WORLD.inInstance = false
     Fire("PLAYER_ENTERING_WORLD", false, false)
-    RunTimers()
+    EndPlays() -- the hint comes once the reveal is over
     main:Hide()
 end
 db.options.bets, db.options.streak = false, false

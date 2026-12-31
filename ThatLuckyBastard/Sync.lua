@@ -29,8 +29,19 @@ local _, ns = ...
 -- each player's own. With the option off (Options, Loot: Sync prices)
 -- nothing is sent and nothing is taken.
 --
--- The game refuses addon messages during a fight (the user's probes of
--- 2026-12-10): what is to be sent then waits for its end (ns.SendGroup,
+-- Trust. Anyone in the group can say any price, and a list can say it in
+-- another player's name: nothing in a message proves either. Two guards
+-- (1.0.1). A price more than FAR times above or below the one my own
+-- price addon gives is set aside: it stays in the list as the group's
+-- (rec.far) but is not written on the run's items, which keep what they
+-- had, and it is left out of the lists I send. And a list that quotes me
+-- for a price I do not hold as mine is answered with my own, which
+-- every player takes as my last word. A player with no price addon has
+-- nothing to compare with, and takes what comes: said in DETAILS.
+--
+-- The game refuses addon messages during a fight (measured on
+-- 2026-12-10, with a probe command since removed): what is to be sent
+-- then waits for its end (ns.SendGroup,
 -- Share.lua, which also paces it with the links' whispers).
 --
 -- Messages, prefix TLB, on PARTY, RAID or INSTANCE_CHAT only (versions
@@ -52,6 +63,7 @@ local KEPT = 20             -- items whose "whose price" is kept after the run
 local BATCH = 0.5           -- seconds offers wait to share a message
 local AGAIN = 5             -- seconds before a price of mine is said again
 local LIST_EVERY = 30       -- seconds between two lists of mine
+local FAR = 10              -- times above or below my own price: set aside
 
 -- Forever hides some values from addons in places (secret values).
 local function Secret(v)
@@ -118,14 +130,28 @@ local function Has(s, key)
     return has[key]
 end
 
--- The winner's price on every copy of the item in the run.
-local function Apply(s, key, price)
+-- Is this price far from the one my own price addon gives for the item?
+-- Never with no price of my own.
+local function Far(link, price)
+    local own = ns.TodaysPrice(link)
+    return own ~= nil and (price > own * FAR or price * FAR < own)
+end
+
+-- The winner's price on every copy of the item in the run, unless it is
+-- far from mine (rec.far: set aside, the copies keep what they had).
+local function Apply(s, key, rec)
+    rec.far = nil
     if not Has(s, key) then return end
+    local far
     for _, p in pairs(s.players) do
         for _, e in pairs(p.items) do
-            if e.resolved and e.link and e.ah ~= price and ns.CanAuction(e) and Key(e.link) == key then e.ah = price end
+            if e.resolved and e.link and ns.CanAuction(e) and Key(e.link) == key then
+                if far == nil then far = rec.by ~= ns.Me() and Far(e.link, rec.p) end
+                if not far and e.ah ~= rec.p then e.ah = rec.p end
+            end
         end
     end
+    rec.far = far or nil
 end
 
 local pending = {} -- [key] = { p, a, s }: my offers waiting for their moment
@@ -151,7 +177,7 @@ local function Take(s, key, price, age, by, own, via)
     end
     cur = { p = price, a = age, by = by, via = via ~= by and via or nil }
     list[key] = cur
-    Apply(s, key, price)
+    Apply(s, key, cur)
     -- An offer of mine that no longer beats it is not worth sending.
     local mine = pending[key]
     if mine and not Better(mine.a, ns.Me(), cur) then pending[key] = nil end
@@ -168,7 +194,7 @@ local said = {} -- [key] = when my price for it last went out (this session)
 local Flush
 local function Later(seconds)
     flushing = true
-    C_Timer.After(seconds, Flush)
+    ns.After(seconds, Flush)
 end
 
 -- A price of mine in run `s` is to be said (again).
@@ -263,7 +289,7 @@ local function Ask(s)
     if asked[s.startedAt] then return end
     asked[s.startedAt] = true
     local heard = asks
-    C_Timer.After(2 + math.random() * 6, function()
+    ns.After(2 + math.random() * 6, function()
         -- Someone asked meanwhile: the answer to them is heard by all.
         if asks ~= heard or Live() ~= s or not On() or not Channel() then return end
         ns.SendGroup("H")
@@ -288,13 +314,35 @@ local function Answer(heard)
     table.sort(keys)
     for _, key in ipairs(keys) do
         local rec = s.sync[key]
-        local item = ("%s,%.0f,%d,%s"):format(key, rec.p, rec.a, rec.by)
-        if size + #item + 1 > ROOM then Send() end
-        if full then return end
-        items[#items + 1] = item
-        size = size + #item + 1
+        if not rec.far then -- what I set aside I do not pass on
+            local item = ("%s,%.0f,%d,%s"):format(key, rec.p, rec.a, rec.by)
+            if size + #item + 1 > ROOM then Send() end
+            if full then return end
+            items[#items + 1] = item
+            size = size + #item + 1
+        end
     end
     Send()
+end
+
+-- A list quotes me for a price that is not the one I hold as mine (I am
+-- not the winner here, or never offered one): my own price for the item,
+-- said at once, is my last word on every screen. Nothing to say without
+-- a price of my own, or when the quote is right.
+local function Disown(s, key, price, age)
+    local last = said[key]
+    if last and GetTime() - last < AGAIN then return end
+    local link
+    for _, p in pairs(s.players) do
+        for _, e in pairs(p.items) do
+            if not link and e.resolved and e.link and ns.CanAuction(e) and Key(e.link) == key then link = e.link end
+        end
+    end
+    if not link then return end
+    local mine, rank = ns.PriceOffer(link)
+    if not mine or mine < 1 or mine > MAX_PRICE or (mine == price and rank == age) then return end
+    said[key] = GetTime()
+    ns.SendGroup(("P%s,%.0f,%d"):format(key, mine, rank))
 end
 
 ----------------------------------------------------------------------
@@ -311,7 +359,7 @@ local function Read(item, listed)
     end
     price, age = tonumber(price), tonumber(age)
     if not key or #key > 100 or not price or price < 1 or price > MAX_PRICE or not age or age > MAX_AGE then return end
-    if listed and (#by > 64 or by:find("[%c|]")) then return end
+    if listed and (#by > 64 or by:find("[%z\1-\31\127|]")) then return end -- (bytes, not %c: names come in any alphabet)
     return key, price, age, by
 end
 
@@ -321,7 +369,7 @@ ears:RegisterEvent("PLAYER_ENTERING_WORLD")
 ears:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
     if event == "PLAYER_ENTERING_WORLD" then
         -- After a login, a reload or the way in: what was said meanwhile.
-        C_Timer.After(4, function()
+        ns.After(4, function()
             local s = Live()
             if s and On() and Channel() then Ask(s) end
         end)
@@ -349,7 +397,7 @@ ears:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
             local heard = lists
             -- Not two lists of mine within LIST_EVERY seconds: a later ask waits.
             local wait = answeredAt and math.max(0, LIST_EVERY - (GetTime() - answeredAt)) or 0
-            C_Timer.After(wait + 0.5 + math.random() * 2.5, function() Answer(heard) end)
+            ns.After(wait + 0.5 + math.random() * 2.5, function() Answer(heard) end)
         end
         return
     end
@@ -362,7 +410,11 @@ ears:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
             local cur = type(s.sync) == "table" and s.sync[key]
             if by == me then
                 -- A list quoting me: if it is not what I said, I say it again.
-                if cur and cur.by == me and (cur.p ~= price or cur.a ~= age) then Repeat(s, key) end
+                if cur and cur.by == me then
+                    if cur.p ~= price or cur.a ~= age then Repeat(s, key) end
+                else
+                    Disown(s, key, price, age)
+                end
             elseif Take(s, key, price, age, by or from, kind == "P", from) then
                 changed = true
             elseif cur and cur.by == me then
@@ -388,7 +440,10 @@ function ns.SyncPickup(s, e)
     if not e.resolved or not ns.CanAuction(e) then return end
     Ask(s)
     local cur = type(s.sync) == "table" and s.sync[key]
-    if cur then e.ah = cur.p end
+    if cur then
+        cur.far = cur.by ~= me and Far(e.link, cur.p) or nil
+        if not cur.far then e.ah = cur.p end
+    end
     -- Junk is valued at its vendor price: not worth a message.
     local waits = pending[key]
     if (waits and waits.s == s) or (cur and cur.by == me) or ns.VendorByDefault(e) then return end
@@ -397,7 +452,7 @@ function ns.SyncPickup(s, e)
     if not price or price < 1 or price > MAX_PRICE then return end
     if cur and not Better(age, me, cur) then return end
     pending[key] = { p = price, a = age, s = s }
-    C_Timer.After(Delay(age), function() Offer(key) end)
+    ns.After(Delay(age), function() Offer(key) end)
 end
 
 -- The game came to know an item after its pickup (Core's ResolveItem):
@@ -467,6 +522,9 @@ function ns.PriceFrom(s, e)
     if not s or not e.ah or not e.link then return end
     local key = Key(e.link)
     local rec = type(s.sync) == "table" and s.sync[key]
+    if rec and rec.far and rec.by ~= ns.Me(s) then
+        return ("%s's price set aside: far from yours."):format(ns.DisplayName(rec.by))
+    end
     if not rec and type(s.priceBy) == "string" then rec = Kept(s.priceBy)[key] end
     if not rec or rec.p ~= e.ah or rec.by == ns.Me(s) then return end
     -- The rank says where it came from, and for Auctionator's how old it is.
@@ -483,188 +541,19 @@ function ns.SyncStatus()
     if not On() then return Say("Price sync is off (Options, Loot).") end
     local s = Live()
     if not s or not Channel() then return Say("Price sync is on. No run in a group right now.") end
-    local n, others, me = 0, 0, ns.Me()
+    local n, others, aside, me = 0, 0, 0, ns.Me()
     for key, rec in pairs(type(s.sync) == "table" and s.sync or {}) do
         if Has(s, key) then
-            n = n + 1
-            if rec.by ~= me then others = others + 1 end
+            if rec.far then
+                aside = aside + 1
+            else
+                n = n + 1
+                if rec.by ~= me then others = others + 1 end
+            end
         end
     end
     local waiting, held = ns.GroupWaiting()
-    Say(("Price sync is on. This run: %d agreed, %d of them from the group.%s"):format(n, others,
+    Say(("Price sync is on. This run: %d agreed, %d of them from the group.%s%s"):format(n, others,
+        aside > 0 and (" %d set aside (far from yours)."):format(aside) or "",
         waiting > 0 and ((" %d to send%s."):format(waiting, held and ", after the fight" or "")) or ""))
-end
-
-----------------------------------------------------------------------
--- The probe: /tlb probe sends a few hidden addon messages to the group
--- and reports what became of them: whether they pass on this client,
--- come back readable (in a dungeon, in a fight), and how many go out
--- before the game holds them back. It is what the pace and the wait for
--- a fight's end above were measured with. Sent only when the player
--- types the command; a number and padding, nothing else. The report
--- opens once the probe is done, or once the fight is.
-----------------------------------------------------------------------
-
-local BURST = 12     -- messages sent at once
-local STEADY = 24    -- then this many, one every GAP seconds
-local GAP = 0.5
-local WAIT = 3       -- seconds left for the last ones to come back
-local REPORTS = 5    -- reports kept in the saved file
-local PAD = string.rep("x", 100) -- about the size of a message of prices
-
-local probe -- the probe going on, or nil
-local waiting -- a report held back until the fight is over
-local listener = CreateFrame("Frame")
-
--- The report to copy. Its box takes the keyboard, so never in a fight.
-local function Open(text)
-    ns.ShowText("Probe", text, "Selected. |cffffd100Ctrl+C|r to copy. No names in it.")
-end
-
--- One message out. What the game answers is counted as it is: clients
--- differ (nothing, true or false, or a number: 0 sent, others refused).
-local function Send(part)
-    local p = probe
-    local channel = Channel()
-    if not channel then
-        p.left = true
-        return
-    end
-    p.seq = p.seq + 1
-    p.tried[part] = p.tried[part] + 1
-    if InCombatLockdown and InCombatLockdown() then p.combat = p.combat + 1 end
-    p.sentAt[p.seq] = GetTime()
-    local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
-    local ok, result = pcall(send, PREFIX, ("Z%d,%s"):format(p.seq, PAD), channel)
-    if not ok then
-        p.errors = p.errors + 1
-        p.lastError = tostring(result)
-        return
-    end
-    local key = tostring(result)
-    p.answers[key] = (p.answers[key] or 0) + 1
-    local success = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
-    if result == nil or result == true or (type(result) == "number" and result == (success or 0)) then
-        p.accepted[part] = p.accepted[part] + 1
-    end
-end
-
-listener:SetScript("OnEvent", function(self, event, prefix, text, channel, sender)
-    if event == "PLAYER_REGEN_ENABLED" then
-        -- The fight is over: the report that waited for it.
-        self:UnregisterEvent(event)
-        if waiting then
-            local held = waiting
-            waiting = nil
-            Open(held)
-        end
-        return
-    end
-    local p = probe
-    if not p then return end
-    if Secret(prefix) then
-        p.secretPrefix = p.secretPrefix + 1
-        return
-    end
-    if prefix ~= PREFIX or Secret(channel) or channel == "WHISPER" then return end
-    if Secret(text) then
-        p.secretText = p.secretText + 1
-        return
-    end
-    local seq = type(text) == "string" and tonumber(text:match("^Z(%d+),"))
-    if not seq then return end
-    if Secret(sender) then
-        p.secretSender = p.secretSender + 1
-        return
-    end
-    if type(sender) == "string" and IsMe(sender) then
-        if p.sentAt[seq] and not p.back[seq] then
-            p.back[seq] = true
-            p.backs = p.backs + 1
-            p.slowest = math.max(p.slowest, GetTime() - p.sentAt[seq])
-        end
-    else
-        -- Someone else's probe: counted, never named.
-        p.others = p.others + 1
-        if not p.from[sender] then
-            p.from[sender] = true
-            p.senders = p.senders + 1
-        end
-    end
-end)
-
-local function Report(p)
-    local lines = {}
-    local function add(text, ...) lines[#lines + 1] = select("#", ...) > 0 and text:format(...) or text end
-    add("%s %s probe, %s", ns.NAME, ns.VERSION or "?", date("%Y-%m-%d %H:%M", p.at))
-    add("Channel %s, group of %d, %s, in a fight for %d of %d sends", p.channel, p.size,
-        p.instance and ("inside (" .. tostring(p.instance) .. ")") or "outside", p.combat, p.seq)
-    add("At once: %d sent, %d accepted", p.tried.burst, p.accepted.burst)
-    add("Then one every %.1f s: %d sent, %d accepted", GAP, p.tried.steady, p.accepted.steady)
-    local answers = {}
-    for key, n in pairs(p.answers) do answers[#answers + 1] = ("%s x%d"):format(key, n) end
-    table.sort(answers)
-    local throttle = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddonMessageThrottle
-    add("The game answered: %s (held back = %s)", #answers > 0 and table.concat(answers, ", ") or "nothing", tostring(throttle))
-    if p.errors > 0 then add("Errors: %d, the last: %s", p.errors, tostring(p.lastError):sub(1, 120)) end
-    add("Came back: %d of %d, the slowest after %.2f s", p.backs, p.seq, p.slowest)
-    add("Unreadable: prefix %d, text %d, sender %d", p.secretPrefix, p.secretText, p.secretSender)
-    add("From other players: %d messages, %d players", p.others, p.senders)
-    if p.left then add("The group was left before the end.") end
-    if p.backs == 0 and p.secretPrefix + p.secretText + p.secretSender == 0 then
-        add("None came back: this client may not return your own, or none passed. A second player on the addon would tell.")
-    end
-    return table.concat(lines, "\n")
-end
-
-local function Finish()
-    local p = probe
-    probe = nil
-    listener:UnregisterEvent("CHAT_MSG_ADDON")
-    local text = Report(p)
-    local db = ns.db
-    db.probes = db.probes or {}
-    table.insert(db.probes, 1, { at = p.at, text = text })
-    while #db.probes > REPORTS do table.remove(db.probes) end
-    if InCombatLockdown and InCombatLockdown() then
-        waiting = text
-        listener:RegisterEvent("PLAYER_REGEN_ENABLED")
-        Say(("Probe done: %d of %d came back. The report opens after the fight."):format(p.backs, p.seq))
-    else
-        Say(("Probe done: %d of %d came back. /reload keeps the report in the saved file."):format(p.backs, p.seq))
-        Open(text)
-    end
-end
-
-local function Step()
-    local p = probe
-    if not p then return end
-    if p.left or p.tried.steady >= STEADY then
-        C_Timer.After(WAIT, Finish)
-        return
-    end
-    Send("steady")
-    C_Timer.After(GAP, Step)
-end
-
--- /tlb probe
-function ns.Probe()
-    if probe then return Say("The probe is running.") end
-    local channel = Channel()
-    if not channel then return Say("Join a group first, any group: the probe sends to your group.") end
-    local inside, kind = IsInInstance()
-    probe = {
-        at = time(), channel = channel, size = math.max(GetNumGroupMembers() or 0, 1), instance = inside and (kind or "?") or nil,
-        seq = 0, combat = 0, errors = 0, backs = 0, slowest = 0, others = 0, senders = 0,
-        secretPrefix = 0, secretText = 0, secretSender = 0,
-        tried = { burst = 0, steady = 0 }, accepted = { burst = 0, steady = 0 },
-        answers = {}, sentAt = {}, back = {}, from = {},
-    }
-    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
-    listener:RegisterEvent("CHAT_MSG_ADDON")
-    Say(("Probe: %d hidden messages to your group over %d seconds. Nobody sees them."):format(BURST + STEADY,
-        STEADY * GAP + WAIT))
-    for _ = 1, BURST do Send("burst") end
-    C_Timer.After(GAP, Step)
-    return true
 end

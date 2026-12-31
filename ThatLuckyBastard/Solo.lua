@@ -255,8 +255,10 @@ function Breakdown.RenderSolo(s, sum, insights)
     panel:SetHeight(panelH)
     panel:Show()
 
-    -- The loot, as the column view lists it, with how many per hour.
-    local seconds = ns.RunDuration(s)
+    -- The loot, as the column view lists it, with how many per hour: over
+    -- the time farming, as gold per hour is (a farm's dungeons taken in
+    -- are lines of their own, their time not in it; up to 1.0.0 it was).
+    local seconds = ns.FarmTime(s)
     local lines = { {
         indent = 4, bg = 0.12, label = HeadCode() .. "Loot|r", share = Grey("per hour"),
     } }

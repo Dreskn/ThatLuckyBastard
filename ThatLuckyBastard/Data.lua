@@ -417,6 +417,7 @@ function ns.StreakNotice(s)
     end
     ns.Notice(ns.StreakLabel(streak), "So far:  " .. table.concat(parts, "   "),
               "Interface\\Icons\\INV_Misc_PocketWatch_01")
+    return true -- said (Core's end of run then holds its hint back)
 end
 
 ----------------------------------------------------------------------
@@ -650,7 +651,20 @@ function ns.CommitFarm(s, sum)
                 it = { c = 0, v = 0 }
                 rec.items[id] = it
             end
-            it.c, it.v = it.c + copies, it.v + ns.EntryMarket(e)
+            -- Its value as the breakdown gives it to you: your share of a
+            -- split item, nothing of one given away. (In full up to 1.0.0.)
+            local part = 1
+            if e.split then
+                local ways, mine = 0, false
+                for _, name in ipairs(e.split) do
+                    if s.players[name] then
+                        ways = ways + 1
+                        if name == ns.Me(s) then mine = true end
+                    end
+                end
+                if ways > 0 then part = mine and 1 / ways or 0 end
+            end
+            it.c, it.v = it.c + copies, it.v + ns.EntryMarket(e) * part
             it.name, it.q, it.link = ns.ItemName(e), ns.Quality(e), e.link
         end
     end
@@ -667,6 +681,7 @@ end
 -- there before it, and your best. Returns { perHour, best, farms } or nil
 -- when it is the first. (A farm still going is compared with them all.)
 function ns.FarmZone(s)
+    if s.sharedBy then return end -- someone else's farm: your zone's figures say nothing about it
     local before = s.stats and s.stats.zone
     if not before then
         local farms = ns.db.farms
@@ -691,16 +706,24 @@ end
 -- seen in one run, a month ago or more, says little and would make up
 -- most of the file in time (an uncommon or better one is kept for its
 -- tooltip; one seen twice is kept). And the last looter of an item is
--- forgotten with the player (`forgotten`: their names, as a set).
+-- forgotten with the player (`forgotten`: their names, as a set): someone
+-- no longer among the people you ran with, after 90 days. Never you: your
+-- own characters are not in that list (the one playing, and whoever
+-- recorded a run kept here). Up to 1.0.0 your own name went after 90 days.
 local DROP_STALE = 30 * 86400
 function ns.TrimDrops(forgotten)
     local cutoff = time() - DROP_STALE
+    local mine = { [ns.Me()] = true }
+    for _, s in ipairs(ns.db.history or {}) do
+        local owner = ns.RunField(s, "owner")
+        if owner then mine[owner] = true end
+    end
     for _, drops in pairs(ns.db.drops or {}) do
         for key, d in pairs(drops) do
             if (d.n or 0) <= 1 and (d.q or 0) <= 1 and (d.at or 0) < cutoff then
                 drops[key] = nil
             elseif d.by and ((forgotten and forgotten[d.by])
-                    or (not ns.db.people[d.by] and (d.at or 0) < time() - 90 * 86400)) then
+                    or (not ns.db.people[d.by] and not mine[d.by] and (d.at or 0) < time() - 90 * 86400)) then
                 d.by = nil -- forgotten now, or before
             end
         end

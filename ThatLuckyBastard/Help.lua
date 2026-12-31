@@ -10,11 +10,13 @@ local _, ns = ...
 -- been seen (db.welcomeDue), and none with the Hints option off.
 ----------------------------------------------------------------------
 
-function ns.Hint(key, title, text)
+-- `peek`: only say whether it would show.
+function ns.Hint(key, title, text, peek)
     local db = ns.db
     if not db or db.welcomeDue or db.options.hints == false or not ns.Notice then return false end
     db.hints = db.hints or {}
     if db.hints[key] then return false end
+    if peek then return true end
     db.hints[key] = true
     ns.Notice(title, text, ns.LOGO)
     return true
@@ -27,10 +29,12 @@ local AFTER_RUN = {
     { "share", "Share", "Share posts a link or a summary, only when you click." },
     { "stats", "Statistics", "Every dungeon's averages, your regulars and your luck." },
 }
-function ns.RunEndHint()
+-- True when one was shown (`peek`: when one would be).
+function ns.RunEndHint(peek)
     for _, h in ipairs(AFTER_RUN) do
-        if ns.Hint(h[1], h[2], h[3]) then return end
+        if ns.Hint(h[1], h[2], h[3], peek) then return true end
     end
+    return false
 end
 
 ----------------------------------------------------------------------
@@ -63,9 +67,19 @@ function ns.ReportText()
     end
     add("Runs: %d kept (%d pinned, %d still packed), %d shared, %d unreadable", #db.history, pinned, packed, #db.shared,
         db.unread and #db.unread or 0)
+    -- Runs the last logout could not pack, and the field that stood in the way.
+    if type(db.packFails) == "table" and next(db.packFails) then
+        local why, n = {}, 0
+        for reason, count in pairs(db.packFails) do
+            why[#why + 1] = tostring(reason) .. (count > 1 and (" x" .. count) or "")
+            n = n + count
+        end
+        table.sort(why)
+        add("Not packed at the last logout: %d (%s)", n, table.concat(why, ", "))
+    end
     local s = db.active
-    add("Now: %s", s and ((s.manual and "a farm" or "a run") .. (s.leftAt and ", left" or ", going")
-        .. (s.pausedAt and ", paused" or "")) or "no run" .. (db.farmAside and ", a farm set aside" or ""))
+    add("Now: %s", (s and ((s.manual and "a farm" or "a run") .. (s.leftAt and ", left" or ", going")
+        .. (s.pausedAt and ", paused" or "")) or "no run") .. (db.farmAside and ", a farm set aside" or ""))
     local drops = 0
     for _, list in pairs(db.drops or {}) do drops = drops + Count(list) end
     add("Statistics: %d dungeons, %d regulars, %d drops, %d farm zones", Count(db.records), Count(db.people), drops,
@@ -87,7 +101,13 @@ function ns.ReportText()
     end
     table.sort(changed)
     add("Options changed: %s", #changed > 0 and table.concat(changed, ", ") or "none")
-    add("Last error: %s", ns.lastError and tostring(ns.lastError):sub(1, 300) or "none")
+    -- The faults kept (ns.Fault): how often, what, where, on which version, when.
+    local errors = type(db.errors) == "table" and db.errors or {}
+    add("Errors: %s", #errors > 0 and tostring(#errors) or "none")
+    for _, f in ipairs(errors) do
+        add("  %dx %s (%s, %s, %s)", f.n or 1, tostring(f.e), tostring(f.w or "?"), tostring(f.v or "?"),
+            date("%Y-%m-%d", f.t or 0))
+    end
     return table.concat(lines, "\n")
 end
 

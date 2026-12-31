@@ -49,6 +49,7 @@ local tension        -- the sound under the finale, while it plays (its handle, 
 local tensed = false -- and whether it has played
 
 local driver = CreateFrame("Frame", nil, f)
+driver.raceDriver = true
 driver:Hide()
 -- Lies over the columns while they race: nothing under it answers the
 -- mouse (a tooltip would give the result away), and a click on it ends
@@ -247,8 +248,10 @@ local function Finish()
     local mine = token
     Render()
     if ns.db.options.ceremonyScreenshot and Screenshot then
-        C_Timer.After(SCREENSHOT_DELAY, function()
-            if mine == token and f:IsShown() then Screenshot() end
+        -- Of the run that raced: not of another one stepped to meanwhile.
+        local raced = ns.ViewedRun()
+        ns.After(SCREENSHOT_DELAY, function()
+            if mine == token and f:IsShown() and ns.ViewedRun() == raced then Screenshot() end
         end)
     end
 end

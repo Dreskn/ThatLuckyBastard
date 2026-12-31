@@ -78,7 +78,7 @@ frame:SetScript("OnEvent", function(_, event, isLogin, isReload)
     -- Roster changes come in bursts, and names take a moment to load.
     if pending then return end
     pending = true
-    C_Timer.After(2, function()
+    ns.After(2, function()
         pending = false
         CheckGroup(GetTime() < quietUntil)
     end)
@@ -121,7 +121,10 @@ end
 
 -- A fault in a tooltip line must never break the game's own tooltip.
 local function Safe(fn)
-    return function(...) pcall(fn, ...) end
+    return function(...)
+        local ok, err = pcall(fn, ...)
+        if not ok then ns.Fault(err, "tooltip", true) end -- noted for the report, and no more
+    end
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then

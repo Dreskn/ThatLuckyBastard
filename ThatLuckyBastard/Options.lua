@@ -38,6 +38,7 @@ local currentPage = 1
 local navY = -34 -- under the search box
 local flat = false
 local scaleSlider, scaleValue
+local meterSlider, meterValue -- how solid the meter's background is
 local hueSliders = {} -- the custom accent's three values
 local Sync
 
@@ -710,8 +711,31 @@ end
 ----------------------------------------------------------------------
 
 do
-    local p = NewPage("Meter", { "meterRank", "meterShare", "meterAward", "meterOpen", "meterClose" })
+    local p = NewPage("Meter", { "meterRank", "meterShare", "meterAward", "meterOpen", "meterClose", "meterBack" })
     p.preview = "meter"
+
+    -- How solid its background is: the meter beside the options shows it
+    -- as the slider moves.
+    Section(p, "Look")
+    RowLabel(p, "Background")
+    local s = Slider(p, 180, ROW_X, p.y - 3)
+    s:SetMinMaxValues(0, 1)
+    s:SetValueStep(0.05)
+    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+    meterValue = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    meterValue:SetPoint("TOPLEFT", ROW_X + 192, p.y - 5)
+    s:SetScript("OnValueChanged", function(_, value)
+        if not ns.db then return end
+        value = math.floor(value * 20 + 0.5) / 20
+        meterValue:SetText(("%d%%"):format(value * 100 + 0.5))
+        if (Opt().meterBack or 1) ~= value then
+            Opt().meterBack = value
+            ns.Rerender()
+        end
+    end)
+    Tip(s, "Background", "How solid the meter's background and title bar are. Bars, names and figures stay.")
+    meterSlider = s
+    p.y = p.y - ROW_H - 2
 
     Section(p, "Rows", "Each row always has the bar, the name and the total.")
     Boxes(p, {
@@ -930,6 +954,7 @@ local function Refresh()
     if o:IsShown() then
         Sync()
     else
+        ns.ApplyAccent() -- (Defaults answered with this window shut: the accent goes back too)
         ns.UpdateMinimapButton()
         ns.Rerender()
     end
@@ -1103,7 +1128,7 @@ local function Mark(w)
     spot:Show()
     spot.token = (spot.token or 0) + 1
     local token = spot.token
-    C_Timer.After(2, function()
+    ns.After(2, function()
         if spot.token == token then spot:Hide() end
     end)
 end
@@ -1330,7 +1355,7 @@ local function ApplyTheme()
     end
     for _, c in ipairs(choices) do StyleChoice(c) end
 
-    for _, s in ipairs({ scaleSlider, hueSliders[1], hueSliders[2], hueSliders[3] }) do
+    for _, s in ipairs({ scaleSlider, meterSlider, hueSliders[1], hueSliders[2], hueSliders[3] }) do
         if flat then
             s:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
             local thumb = s:GetThumbTexture()
@@ -1369,6 +1394,9 @@ function Sync()
     local scale = Opt().scale or 1
     scaleSlider:SetValue(scale)
     scaleValue:SetText(("%d%%"):format(scale * 100 + 0.5))
+    local back = Opt().meterBack or 1
+    meterSlider:SetValue(back)
+    meterValue:SetText(("%d%%"):format(back * 100 + 0.5))
     ns.UpdateMinimapButton()
     ns.Rerender()
 end
@@ -1408,11 +1436,13 @@ function ns.SyncOptions()
 end
 
 -- Opens the options on the page of that name (the news' "Open Options").
-function ns.ShowOptions(pageName)
+-- `alone`: without the main window (the meter's cog: its page shows the
+-- meter itself).
+function ns.ShowOptions(pageName, alone)
     for i, p in ipairs(pages) do
         if p.name == pageName then currentPage = i end
     end
-    if not ThatLuckyBastardFrame:IsShown() then ns.ShowWindow() end
+    if not alone and not ThatLuckyBastardFrame:IsShown() then ns.ShowWindow() end
     o:Show()
     o:Raise()
     ShowPage(currentPage)

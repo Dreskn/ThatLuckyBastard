@@ -267,7 +267,7 @@ function RenderBench(bench, awards, top, paper, all)
     local more = BenchMore()
     more.hidden = #bench - shown
     PaintArrow(more, "List", paper, false, more.hidden > 0 and (more.hidden .. " more") or nil)
-    local big = math.min(30, height - (more.hidden > 0 and 38 or 26))
+    local big = math.max(1, math.min(30, height - (more.hidden > 0 and 38 or 26))) -- (a low row: never below nothing)
     more.arrow:SetSize(big, big)
     more.arrow:ClearAllPoints()
     more.arrow:SetPoint("CENTER", 0, more.hidden > 0 and 12 or 7)

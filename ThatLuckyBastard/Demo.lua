@@ -95,7 +95,7 @@ function ns.ShowDemo(ceremony)
     local tries = 0
     local function Open()
         tries = tries + 1
-        if ceremony and #s.log == 0 and tries < 12 then return C_Timer.After(0.5, Open) end
+        if ceremony and #s.log == 0 and tries < 12 then return ns.After(0.5, Open) end
         ns.ShowWindow(ceremony and #s.log > 0, s)
     end
     Open()

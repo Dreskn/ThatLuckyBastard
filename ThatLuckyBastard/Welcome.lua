@@ -159,6 +159,18 @@ ns.OnRerender(function()
     if w:IsShown() and not syncing then Draw() end
 end)
 
+-- The theme changed from outside (/tlb theme) with the welcome open: its
+-- ticks follow, as the Options' do.
+local syncOptions = ns.SyncOptions
+function ns.SyncOptions()
+    if syncOptions then syncOptions() end
+    if not w:IsShown() then return end
+    syncing = true
+    kit.Sync()
+    syncing = false
+    Draw()
+end
+
 function ns.ShowWelcome()
     current = 1
     ns.DemoRun() -- its items load while the first page is read

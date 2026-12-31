@@ -450,12 +450,26 @@ local realPrint = print
 print = function(text) printed[#printed + 1] = tostring(text) end
 SlashCmdList.THATLUCKYBASTARD("bingo")
 print = realPrint
-local helpShown, bingoInHelp = false, false
+check(#printed == 1 and printed[1]:find("No such command: bingo. /tlb help lists them.", 1, true) ~= nil,
+      "/tlb bingo: one line, no such command (" .. tostring(printed[1]) .. ")")
+printed = {}
+print = function(text) printed[#printed + 1] = tostring(text) end
+SlashCmdList.THATLUCKYBASTARD("help")
+print = realPrint
+local helpShown, bingoInHelp, probeInHelp = false, false, false
 for _, line in ipairs(printed) do
     if line:find("/tlb meter", 1, true) then helpShown = true end
     if line:lower():find("bingo", 1, true) then bingoInHelp = true end
+    if line:lower():find("probe", 1, true) or line:lower():find("capture", 1, true) then probeInHelp = true end
 end
-check(helpShown and not bingoInHelp, "/tlb bingo shows the help, which no longer mentions it")
+check(helpShown and not bingoInHelp and #printed == 8, ("/tlb help: %d lines, and no bingo"):format(#printed))
+check(not probeInHelp, "nor the troubleshooting words (capture stays, in DETAILS; probe is gone)")
+printed = {}
+print = function(text) printed[#printed + 1] = tostring(text) end
+SlashCmdList.THATLUCKYBASTARD("probe")
+print = realPrint
+check(ns.Probe == nil and #printed == 1 and printed[1]:find("No such command: probe", 1, true) ~= nil and #(SENT or {}) == 0,
+      "/tlb probe is gone: nothing is sent")
 
 ns.ToggleOptions()
 check(not ThatLuckyBastardOptionsFrame:IsShown(), "a second toggle closes the options")

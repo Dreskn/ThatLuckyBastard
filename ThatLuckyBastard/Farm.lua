@@ -887,7 +887,7 @@ local pending = false
 function ns.FarmRefresh()
     if pending or not strip:IsShown() then return end
     pending = true
-    C_Timer.After(0.1, function()
+    ns.After(0.1, function()
         pending = false
         if not strip:IsShown() then return end
         Follow()

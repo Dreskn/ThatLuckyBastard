@@ -32,7 +32,14 @@ function ns.MakeRunWindow(key, name, label, width, height, draw)
     end
     windows[key] = rw
     ns.OnRerender(function()
-        if w:IsShown() then rw.Draw() end
+        if not w:IsShown() then return end
+        -- Its run was deleted: nothing left to be about. (Up to 1.0.0 it
+        -- stayed open on it.)
+        if rw.run and not ns.RunThere(rw.run) then
+            rw.run = nil
+            return w:Hide()
+        end
+        rw.Draw()
     end)
     return rw
 end

@@ -590,7 +590,7 @@ local function DrawAwardCard(c, award, v)
                 -- Hidden now, faded in a little later than the one before.
                 revealIndex = revealIndex + 1
                 af:SetAlpha(0)
-                C_Timer.After(REVEAL_STEP * revealIndex, function()
+                ns.After(REVEAL_STEP * revealIndex, function()
                     if token ~= reveal.token or not af.award then return end
                     if UIFrameFadeIn then UIFrameFadeIn(af, REVEAL_FADE, 0, 1) else af:SetAlpha(1) end
                     if o.ceremonySound and f:IsShown() then PlayKit("IG_MAINMENU_OPTION_CHECKBOX_ON", 856) end
@@ -686,12 +686,12 @@ local function EndReveal(v)
         if revealIndex > 0 then
             -- A fanfare once the last card is up, then the souvenir photo.
             if o.ceremonySound then
-                C_Timer.After(length + FANFARE_DELAY, function()
+                ns.After(length + FANFARE_DELAY, function()
                     if token == reveal.token and f:IsShown() then PlayKit("IG_QUEST_LIST_COMPLETE", 878) end
                 end)
             end
             if o.ceremonyScreenshot and Screenshot then
-                C_Timer.After(length + SCREENSHOT_DELAY, function()
+                ns.After(length + SCREENSHOT_DELAY, function()
                     if token == reveal.token and f:IsShown() then Screenshot() end
                 end)
             end

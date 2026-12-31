@@ -152,6 +152,7 @@ ns.OPTION_DEFAULTS = {
     meterAward = true,
     meterOpen = false,
     meterClose = false,
+    meterBack = 1,          -- how solid its background and title bar are, from 0 (clear) to 1
     tipPlayers = true,      -- a line about people you have run with, in their tooltip
     tipItems = true,        -- a line about items seen in your runs, in their tooltip
     -- The kinds of item that get that line (the window's categories).
@@ -231,6 +232,48 @@ end
 
 local function Print(msg)
     print(ns.BRAND .. ": " .. msg)
+end
+
+-- A fault caught somewhere in the addon: `err` its message, `where` what
+-- was going on (an event's name, "timer", "records"...). The last ten are
+-- kept in the saved file for the report (db.errors, newest first: `e` the
+-- message from its file name on, at most 200 characters, `w` where, `n`
+-- how many times, `t` when, `v` the version), a repeat only counted. No
+-- name is in them: a message says a file, a line and what went wrong.
+-- Said once per session, in your own chat frame. Then the fault goes on
+-- to the game's own error handler, as if it had not been caught, unless
+-- `quiet` (where it was swallowed before, a tooltip line say).
+local FAULTS_KEPT = 10
+function ns.Fault(err, where, quiet)
+    err = tostring(err)
+    ns.lastError = err
+    if db then
+        local text = err:gsub("^.*[\\/]", ""):sub(1, 200) -- "Core.lua:123: ..."
+        local list = type(db.errors) == "table" and db.errors or {}
+        db.errors = list
+        local known
+        for i, f in ipairs(list) do
+            if f.e == text and f.w == where then known = table.remove(list, i) break end
+        end
+        known = known or { e = text, w = where, n = 0 }
+        known.n, known.t, known.v = known.n + 1, time(), ns.VERSION
+        table.insert(list, 1, known)
+        for i = #list, FAULTS_KEPT + 1, -1 do list[i] = nil end
+        if not ns.faultSaid then
+            ns.faultSaid = true
+            Print("an error happened. /tlb report has it.")
+        end
+    end
+    local handler = not quiet and geterrorhandler and geterrorhandler()
+    if handler then handler(err) end
+end
+
+-- C_Timer.After, with a fault in `fn` noted (ns.Fault).
+function ns.After(seconds, fn)
+    C_Timer.After(seconds, function()
+        local ok, err = pcall(fn)
+        if not ok then ns.Fault(err, "timer") end
+    end)
 end
 
 -- Dates are written one way everywhere.
@@ -536,18 +579,25 @@ local function TSMPrice(link)
     return itemString and TSM_API.GetCustomPriceValue("dbmarket", itemString)
 end
 
+-- A price addon's figure as whole copper (an average may come with a
+-- fraction, which a run's code has no place for); nil for none.
+local function Copper(ok, price)
+    price = ok and type(price) == "number" and price == price and math.floor(price + 0.5) or 0
+    return price > 0 and price or nil
+end
+
 -- TradeSkillMaster's price for a link; Auctionator's when it has none.
 -- (The other way round up to 0.9.5. TradeSkillMaster first is the user's
 -- call of 2026-12-10: its app keeps prices the most up to date.)
 local function AuctionPrice(link)
     if HasTSM() then
-        local ok, price = pcall(TSMPrice, link)
-        if ok and type(price) == "number" and price > 0 then return price end
+        local price = Copper(pcall(TSMPrice, link))
+        if price then return price end
     end
     local api = AuctionatorAPI()
     if api then
-        local ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
-        if ok and type(price) == "number" and price > 0 then return price end
+        local price = Copper(pcall(api.GetAuctionPriceByItemLink, ADDON, link))
+        if price then return price end
     end
 end
 ns.AuctionPrice = AuctionPrice
@@ -558,13 +608,13 @@ ns.AuctionPrice = AuctionPrice
 -- counts them (1 today, 30 at most); 31 with no age. Nil without a price.
 function ns.PriceOffer(link)
     if HasTSM() then
-        local ok, price = pcall(TSMPrice, link)
-        if ok and type(price) == "number" and price > 0 then return price, 0 end
+        local price = Copper(pcall(TSMPrice, link))
+        if price then return price, 0 end
     end
     local api = AuctionatorAPI()
     if api then
-        local ok, price = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
-        if ok and type(price) == "number" and price > 0 then
+        local price = Copper(pcall(api.GetAuctionPriceByItemLink, ADDON, link))
+        if price then
             local aged, age = pcall(api.GetAuctionAgeByItemLink, ADDON, link)
             if aged and type(age) == "number" and age >= 0 then return price, 1 + math.min(math.floor(age), 29) end
             return price, 31
@@ -858,11 +908,11 @@ local function FinalizeSession(s, ordered)
         -- Records and regulars are extras: a fault there must never cost
         -- the run itself, which is already safely in the history.
         local ok, err = pcall(AtDefaults, CommitRun, s)
-        if not ok then
-            ns.lastError = err -- for the report (Help.lua)
-            Print("could not update records: " .. tostring(err))
+        if not ok then ns.Fault(err, "records") end -- for the report (Help.lua)
+        if ns.BetScore then
+            ok, err = pcall(ns.BetScore, s)
+            if not ok then ns.Fault(err, "bets") end
         end
-        if ns.BetScore then pcall(ns.BetScore, s) end
         StripRun(s)
     end
 end
@@ -975,25 +1025,81 @@ local function Continue(s)
     end
     s.leftAt, s.leftDead = nil, nil
     if ns.fresh == s then ns.SetFresh(nil) end -- back inside: its end is still to come
+    if ns.endHeld == s then ns.endHeld = nil end
     UpdateRoster()
     if back and ns.MeterAuto then ns.MeterAuto("start") end -- going back in is the run starting again
 end
 
--- What the player sees when they leave a run alive: the window, with
--- its reveal, then the streak notice. With the window switched off, the
--- reveal waits for the first time that run is on show (ns.fresh: at once
--- if the window is open on it). A run left again after coming back opens
--- the window again, but the notice only the first time.
+-- What the player sees when they leave a run alive, one thing at a
+-- time: the window with its reveal; once the reveal is over (the race,
+-- or the award cards), the bet's result; then one notice, the streak
+-- when there is one, else a hint the first few times. A hint that gave
+-- way to a streak comes first at the next run (db.hintOwed), so a chain
+-- of runs with one group does not keep the hints away. With the window
+-- switched off, the reveal waits for the first time that run is on show
+-- (ns.fresh: at once if the window is open on it), the rest comes at
+-- once, and there is no hint. A
+-- run left again after coming back opens the window again, but the
+-- streak notice only the first time.
+--
+-- In a fight none of it shows (ns.endHeld: the run whose end waits): it
+-- comes when the fight is over, if you are alive then (the handler of
+-- PLAYER_REGEN_ENABLED). The window opened by hand meanwhile plays the
+-- reveal, and is not opened a second time. (Up to 1.0.0 everything came
+-- at once, in a fight too.)
+local function AfterReveal(s, waited)
+    if ns.endShown ~= s then return end -- another run's end took its place
+    -- (A reveal that never ends holds nothing back for more than two minutes.)
+    if ns.Revealing and ns.Revealing() and waited < 120 then
+        return ns.After(0.5, function() AfterReveal(s, waited + 0.5) end)
+    end
+    ns.endShown = nil
+    local card = ns.BetResult and ns.BetResult(s)
+    local function Notices()
+        -- A hint, the first few times: about the window, so only with it.
+        local hints = db.options.popupLeave and not s.manual and ns.RunEndHint ~= nil
+        local said = false
+        if hints and db.hintOwed then -- one gave way last time: its turn
+            db.hintOwed = nil
+            said = ns.RunEndHint()
+        end
+        if not s.streakShown then
+            if not said then
+                local ok, shown = pcall(ns.StreakNotice, s)
+                if not ok then ns.Fault(shown, "streak") end
+                if ok and shown == true then
+                    said = true
+                    db.hintOwed = hints and ns.RunEndHint(true) or nil
+                end
+            end
+            -- Only the run in progress can be left again: a closed one keeps no note.
+            s.streakShown = s == db.active or nil
+        end
+        if not said and hints then ns.RunEndHint() end
+    end
+    if card then ns.After(3, Notices) else Notices() end
+end
+
+-- `seen`: the window has shown this end already (opened by hand).
+local function PresentRunEnd(s, seen)
+    if not db.options.popupLeave then
+        ns.Refresh()
+    elseif not seen then
+        ns.ShowWindow(not s.manual, s)
+    end
+    ns.endShown = s
+    AfterReveal(s, 0)
+end
+
 local function ShowRunEnd(s)
     ns.SetFresh(not s.manual and s or nil) -- a farm has no reveal (/tlb race still plays one)
-    if db.options.popupLeave then ns.ShowWindow(not s.manual, s) else ns.Refresh() end
-    if ns.BetResult then ns.BetResult(s) end
-    if not s.manual and ns.RunEndHint then ns.RunEndHint() end -- a hint, the first few times
-    if not s.streakShown then
-        pcall(ns.StreakNotice, s)
-        -- Only the run in progress can be left again: a closed one keeps no note.
-        s.streakShown = s == db.active or nil
+    if InCombatLockdown and InCombatLockdown() then
+        ns.endHeld = s
+        ns.Refresh()
+        return
     end
+    ns.endHeld = nil
+    PresentRunEnd(s)
 end
 
 -- The group of the run in progress has been replaced by another one
@@ -1294,9 +1400,9 @@ end
 -- Solo or not, for the farm going on and the next ones (db.farmStrip.solo).
 -- Solo, a farm records you alone, in a group too: nobody else's loot, no
 -- share of coins for them, no time in the group. Going solo, the others
--- leave the farm, unless something of theirs is recorded already (their
--- time with you stops there); going back, the group is taken in again,
--- from then on.
+-- leave the farm, unless something of theirs is recorded already: loot,
+-- coins, or a roll, a pass included (their time with you stops there);
+-- going back, the group is taken in again, from then on.
 function ns.SetFarmSolo(solo)
     db.farmStrip = db.farmStrip or {}
     db.farmStrip.solo = solo or nil
@@ -1306,8 +1412,13 @@ function ns.SetFarmSolo(solo)
     UpdateRoster() -- (not while paused: the stays are over already)
     if solo then
         local me = ns.Me(s)
+        local logged = {}
+        for _, name in ipairs(s.names or {}) do logged[name] = true end -- in the pickup or roll log
         for name, p in pairs(s.players) do
-            if name ~= me and not next(p.items) and (p.money or 0) == 0 then s.players[name] = nil end
+            if name ~= me and not next(p.items) and (p.money or 0) == 0 and not logged[name]
+                    and not (s.rollStats and s.rollStats[name]) then
+                s.players[name] = nil
+            end
         end
     end
     ns.Refresh()
@@ -1332,13 +1443,18 @@ function ns.AnswerAside(yes)
     local lines = s.dungeons or {}
     local inside = 0
     for _, run in ipairs(DungeonsSince(s)) do
-        local mine
-        for _, p in ipairs(ns.Summarize(run).players) do
-            if p.name == ns.Me(run) then mine = p end
+        -- A dungeon nobody looted anything in is no part of the farm: no
+        -- line, and its time is a pause like the rest of the time away.
+        -- (Up to 1.0.0 it was a 0g line, its time on the farm's clock.)
+        if HasLoot(run) then
+            local mine
+            for _, p in ipairs(ns.Summarize(run).players) do
+                if p.name == ns.Me(run) then mine = p end
+            end
+            lines[#lines + 1] = { name = run.name or "Dungeon", v = Round(mine and mine.vendor),
+                                  m = Round(mine and mine.market), t = Round(ns.RunDuration(run)) }
+            inside = inside + lines[#lines].t
         end
-        lines[#lines + 1] = { name = run.name or "Dungeon", v = Round(mine and mine.vendor), m = Round(mine and mine.market),
-                              t = Round(ns.RunDuration(run)) }
-        inside = inside + lines[#lines].t
     end
     s.dungeons = lines[1] and lines or nil
     -- The farm's clock counts the dungeons' time; the rest of the time
@@ -1422,7 +1538,7 @@ local function AnnounceLoot(s, name, e, count)
             ns.Toast(name, p and p.class, e.link, count, value)
         end
     end
-    if e.resolved then show() else C_Timer.After(TICKER_RETRY, show) end
+    if e.resolved then show() else ns.After(TICKER_RETRY, show) end
 end
 
 -- A farm's pickup, for the farm strip's pop-ups (Farm.lua): what it is
@@ -1442,7 +1558,7 @@ local function FarmPickup(s, name, e, count)
         show()
     else
         if ns.FarmWaiting then ns.FarmWaiting(name, e, count) end -- out of the totals until its line is out
-        C_Timer.After(TICKER_RETRY, show)
+        ns.After(TICKER_RETRY, show)
     end
 end
 
@@ -1757,6 +1873,14 @@ end
 -- arrival) is taken out of it: the pickups in its log, the coins each
 -- player has over what they had then (`money`, by name), the bosses and
 -- the rolls won. Returns a function that puts it all into the new run.
+-- What goes with them: the Need and Greed marks of the copies that move
+-- (and "ignored" or the vendor price, where the item had them), the
+-- numbers rolled and the passes of the rolls that move, and whoever
+-- rolled, as a player of the new run. The old run's highest and lowest
+-- rolls are worked out again from what it keeps. (Up to 1.0.0 the marks
+-- and the passes were lost, and a 100 or a 1 stayed behind.) The roll
+-- log does not tell a chosen pass from one the game made, so a pass
+-- moves one of the player's counted passes while there is one.
 function MoveSince(s, at, money)
     local offset = at - (s.startedAt or at)
     local picks, coins, bosses, rolls = {}, {}, {}, {}
@@ -1774,17 +1898,17 @@ function MoveSince(s, at, money)
             t, count = tonumber(t), tonumber(count)
             if ref and t >= offset then
                 local e = ref.e
-                picks[#picks + 1] = { t = t - offset, name = ref.name, from = e, count = count }
                 e.count = e.count - count
+                -- Marks on copies that went go with them.
+                local over = (e.need or 0) + (e.greed or 0) - math.max(e.count, 0)
+                local g = math.min(e.greed or 0, math.max(over, 0))
+                local n = math.min(e.need or 0, math.max(over - g, 0))
+                picks[#picks + 1] = { t = t - offset, name = ref.name, from = e, count = count, need = n, greed = g }
                 if e.count <= 0 then
                     s.players[ref.name].items[ref.key] = nil
                 else
-                    -- Marks on copies that went go with them.
-                    local over = (e.need or 0) + (e.greed or 0) - e.count
-                    local g = math.min(e.greed or 0, math.max(over, 0))
                     e.greed = (e.greed or 0) - g > 0 and e.greed - g or nil
-                    over = over - g
-                    if over > 0 then e.need = e.need - over > 0 and e.need - over or nil end
+                    e.need = (e.need or 0) - n > 0 and e.need - n or nil
                     if type(e.ignored) == "number" then ns.SetIgnored(e, math.min(e.ignored, e.count)) end
                 end
             else
@@ -1813,7 +1937,7 @@ function MoveSince(s, at, money)
         s.bosses = keep
     end
     if s.rollLog and s.names then
-        local keep = {}
+        local keep, gone = {}, {} -- gone[name]: the numbers of theirs that moved, as a set
         for _, rec in ipairs(s.rollLog) do
             if (rec.t or 0) >= offset then
                 local parts = {}
@@ -1821,9 +1945,20 @@ function MoveSince(s, at, money)
                     local name = s.names[tonumber(who)]
                     num = tonumber(num)
                     if name then
-                        parts[#parts + 1] = { name = name, code = code, num = num }
+                        local part = { name = name, code = code, num = num }
+                        parts[#parts + 1] = part
                         local st = s.rollStats and s.rollStats[name]
-                        if st and num then st.sum, st.n = st.sum - num, math.max(st.n - 1, 0) end
+                        if st then
+                            gone[name] = gone[name] or {}
+                            if num then
+                                st.sum, st.n = st.sum - num, math.max(st.n - 1, 0)
+                                gone[name][num] = true
+                            end
+                            if code == "p" and (st.passes or 0) > 0 then
+                                st.passes = st.passes - 1
+                                part.pass = true
+                            end
+                        end
                     end
                 end
                 rolls[#rolls + 1] = { k = rec.k, t = rec.t - offset, w = s.names[rec.w], m = rec.m, parts = parts }
@@ -1832,6 +1967,33 @@ function MoveSince(s, at, money)
             end
         end
         s.rollLog = keep
+        -- Their highest and lowest of what is left. The log has the rolls
+        -- someone won: when it has all their numbers, those say it; else
+        -- a highest or lowest that moved gives way to the log's.
+        for name, nums in pairs(gone) do
+            local st, index = s.rollStats[name], nil
+            for i, known in ipairs(s.names) do
+                if known == name then index = i end
+            end
+            local high, low, logged = nil, nil, 0
+            for _, rec in ipairs(keep) do
+                for who, num in (rec.r or ""):gmatch("(%d+)%a(%d+)") do
+                    if tonumber(who) == index then
+                        num, logged = tonumber(num), logged + 1
+                        if not high or num > high then high = num end
+                        if not low or num < low then low = num end
+                    end
+                end
+            end
+            if st.n <= 0 then
+                st.sum, st.n, st.high, st.low = 0, 0, nil, nil
+            elseif logged >= st.n then
+                st.high, st.low = high, low
+            else
+                if st.high and nums[st.high] then st.high = high end
+                if st.low and nums[st.low] then st.low = low end
+            end
+        end
     end
     local who = {}
     for name, p in pairs(s.players) do who[name] = { class = p.class, role = p.role } end
@@ -1849,7 +2011,7 @@ function MoveSince(s, at, money)
             local e = p.items[key]
             if not e then
                 e = { link = from.link, count = 0, vendor = from.vendor, ah = from.ah, cat = from.cat,
-                      quality = from.quality, resolved = from.resolved }
+                      quality = from.quality, resolved = from.resolved, noAH = from.noAH }
                 p.items[key] = e
                 if not e.resolved then ResolveItem(e) end
             end
@@ -1859,7 +2021,11 @@ function MoveSince(s, at, money)
             end
             if e.ignored == true then e.ignored = e.count end
             e.count = e.count + pick.count
-            if ns.EnchantingMaterial(from.link) then ns.SetIgnored(e, ns.IgnoredCopies(e) + pick.count) end
+            if pick.need > 0 then e.need = (e.need or 0) + pick.need end
+            if pick.greed > 0 then e.greed = (e.greed or 0) + pick.greed end
+            if from.ignored == true or ns.EnchantingMaterial(from.link) then
+                ns.SetIgnored(e, ns.IgnoredCopies(e) + pick.count)
+            end
             e.lastAt = (new.startedAt or 0) + pick.t
             new.log = new.log or {}
             new.log[#new.log + 1] = ("%d:%d:%d:%d"):format(pick.t, NameIndex(new, pick.name), e.id, pick.count)
@@ -1877,12 +2043,17 @@ function MoveSince(s, at, money)
             if r.w then
                 local out = {}
                 for _, part in ipairs(r.parts) do
+                    Player(part.name) -- whoever rolled took part in it
                     out[#out + 1] = NameIndex(new, part.name) .. part.code .. (part.num or "")
                     if part.num then
                         local st = RollStats(new, part.name)
                         st.sum, st.n = st.sum + part.num, st.n + 1
                         if not st.high or part.num > st.high then st.high = part.num end
                         if not st.low or part.num < st.low then st.low = part.num end
+                    end
+                    if part.pass then
+                        local st = RollStats(new, part.name)
+                        st.passes = st.passes + 1
                     end
                 end
                 new.rollLog = new.rollLog or {}
@@ -3362,6 +3533,7 @@ function handlers.ADDON_LOADED(name)
     -- on they are the tables the rest of the addon works with.
     ns.unread = ns.UnpackRuns(db)
     db.capture = db.capture or {}
+    db.probes = nil -- the reports of /tlb probe (1.0.0 only: the command is gone)
     db.records = db.records or {} -- [instanceID] = dungeon records
     db.people = db.people or {}   -- [player name] = figures for people you have run with
     db.me = db.me or {}           -- your own roll figures, over all runs
@@ -3505,7 +3677,8 @@ local function CountOldFarms()
     for i = #db.history, 1, -1 do
         local s = db.history[i]
         if s.manual and not s.example and s.players then
-            pcall(AtDefaults, function(run) ns.CommitFarm(run, ns.Summarize(run)) end, s)
+            local ok, err = pcall(AtDefaults, function(run) ns.CommitFarm(run, ns.Summarize(run)) end, s)
+            if not ok then ns.Fault(err, "records") end
         end
     end
 end
@@ -3643,6 +3816,15 @@ end
 function handlers.PLAYER_ALIVE() Revived() end
 function handlers.PLAYER_UNGHOST() Revived() end
 
+-- The fight is over: the end of run it held (ShowRunEnd), if you lived.
+function handlers.PLAYER_REGEN_ENABLED()
+    local s = ns.endHeld
+    ns.endHeld = nil
+    if not s or UnitIsDeadOrGhost("player") then return end
+    -- Seen already: the window was opened on it by hand during the fight.
+    PresentRunEnd(s, not s.manual and ns.fresh ~= s)
+end
+
 -- Stamp the run so that, at the next login, we know how long we were away.
 function handlers.PLAYER_LOGOUT()
     if db.active then db.active.lastSeen = time() end
@@ -3670,7 +3852,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.saving = nil
         if event ~= "ADDON_LOADED" then ns.WakeRuns(db) end
     end
-    handlers[event](...)
+    -- A fault in one handler is noted for the report, and still goes to
+    -- the game's own error handler (ns.Fault).
+    local ok, err = pcall(handlers[event], ...)
+    if not ok then ns.Fault(err, event) end
 end)
 for event in pairs(handlers) do
     pcall(frame.RegisterEvent, frame, event) -- some events may not exist on this client
@@ -3698,6 +3883,12 @@ end
 local function IsStored(s)
     if not s or s.example then return false end
     return s == db.active or ListOf(s) ~= nil
+end
+
+-- Is this run still there to show: kept, going on, set aside, or an
+-- example? (A window about one run shuts when its run is deleted.)
+function ns.RunThere(s)
+    return s ~= nil and (s.example == true or s == db.farmAside or IsStored(s))
 end
 
 -- Pins or unpins a run. Returns true when it did.
@@ -3731,6 +3922,28 @@ StaticPopupDialogs["THATLUCKYBASTARD_DELETE_RUN"] = {
     OnAccept = function()
         if deleteTarget then ns.DeleteRun(deleteTarget) end
         deleteTarget = nil
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+-- /tlb stop with no farm going: the dungeon run in progress ends here,
+-- once you say so (up to 1.0.0 it ended at once, on a word that is
+-- about farms).
+StaticPopupDialogs["THATLUCKYBASTARD_END_RUN"] = {
+    text = ns.NAME .. "\n\nEnd this run now?\n%s\n\n"
+        .. "|cff909090What you loot next in this dungeon starts a new run.|r",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function()
+        local ended = db.active
+        if not ended or ended.manual then return end
+        FinalizeSession()
+        CheckZone() -- a run ended by hand inside a dungeon: tracking goes on with a new one
+        Print("Run ended.")
+        ns.ShowWindow(false, HasLoot(ended) and ended or nil) -- on the run just ended, not the new one
     end,
     timeout = 0,
     whileDead = true,
@@ -3916,8 +4129,6 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         ns.ShowReport()
     elseif cmd == "sync" then
         ns.SyncStatus() -- the price sync: where it stands
-    elseif cmd == "probe" then
-        ns.Probe() -- group messages, for the price sync to come (Sync.lua)
     elseif cmd == "reset" then
         if arg == "windows" then
             ns.ResetWindows()
@@ -3961,11 +4172,7 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         if ns.StopFarm() then
             return
         elseif db.active then
-            local ended = db.active
-            FinalizeSession()
-            CheckZone() -- a run ended by hand inside a dungeon: tracking goes on with a new one
-            Print("Run ended.")
-            ns.ShowWindow(false, HasLoot(ended) and ended or nil) -- on the run just ended, not the new one
+            StaticPopup_Show("THATLUCKYBASTARD_END_RUN", db.active.name or "Run") -- asks first
         else
             Print("No run in progress.")
         end
@@ -3980,30 +4187,18 @@ SlashCmdList.THATLUCKYBASTARD = function(msg)
         ns.AskDeleteRun(ns.ViewedRun())
     elseif cmd == "clear" then
         ns.AskClearRuns()
+    elseif cmd == "help" or cmd == "?" then
+        -- Eight lines, by what they are about; DETAILS has every word.
+        Print("/tlb - the window. /tlb options")
+        Print("This run: /tlb paper, race, analysis, share, export, pin, delete")
+        Print("Every run: /tlb stats, search <item>, awards, import, clear")
+        Print("While you play: /tlb meter, bet")
+        Print("Farming: /tlb farm, start, stop")
+        Print("Looks: /tlb theme modern, classic or receipt. /tlb reset windows")
+        Print("The addon: /tlb news, welcome, example, sync")
+        Print("A problem? /tlb report - your version and settings, to copy")
     else
-        Print("/tlb - the breakdown window")
-        Print("/tlb options")
-        Print("/tlb paper - the front page of the run on show")
-        Print("/tlb race - the race again, for the run on show")
-        Print("/tlb analysis - its timeline, rolls and numbers (also /tlb timeline, rolls, numbers)")
-        Print("/tlb stats - dungeons, farms, records, runs, luck, regulars, drops, roles")
-        Print("/tlb search <item> - find an item in past runs")
-        Print("/tlb awards - what each award means")
-        Print("/tlb meter - the loot meter")
-        Print("/tlb bet - your call on the lucky bastard")
-        Print("/tlb export - the run on show as text (/tlb export all: every run)")
-        Print("/tlb share - share the run on show: a link in chat, or a code")
-        Print("/tlb import - open a run from a code, and the runs shared with you")
-        Print("/tlb pin - pin or unpin the run on show; pinned runs are never deleted")
-        Print("/tlb delete - delete the run on show")
-        Print("/tlb clear - delete all runs except pinned ones (asks first)")
-        Print("/tlb farm - the farm tracker (also: shift-click the minimap button)")
-        Print("/tlb start, /tlb stop - start or stop a farm")
-        Print("/tlb theme modern, classic or receipt")
-        Print("/tlb sync - price sync with your group: where it stands")
-        Print("/tlb capture - record raw loot messages, for troubleshooting")
-        Print("/tlb news, /tlb welcome, /tlb example - what's new, the welcome, an example run")
-        Print("/tlb reset windows, /tlb report - windows back in place; your settings as text for a bug report")
+        Print(("No such command: %s. /tlb help lists them."):format(cmd))
     end
 end
 
@@ -4046,7 +4241,7 @@ local function LoadItems(ids, done)
         end
     end
     one()
-    C_Timer.After(EXAMPLE_WAIT, call)
+    ns.After(EXAMPLE_WAIT, call)
 end
 
 -- Fills an example run with its loot and rolls, as a finished run is
@@ -4126,7 +4321,7 @@ ThatLuckyBastard = {
         for _, l in ipairs(loot) do ids[l[3]] = true end
         -- Wait a moment so price addons have finished loading their data
         -- (`soon`: asked for long after login, the built-in example run).
-        C_Timer.After(def.soon and 0 or 3, function()
+        ns.After(def.soon and 0 or 3, function()
             LoadItems(ids, function(links) BuildExample(s, loot, links) end)
         end)
         return s
