@@ -297,8 +297,9 @@ check(main:IsShown() and not news:IsShown(), "the next time: just the window")
 main:Hide()
 TEXTLOG = {}
 SlashCmdList.THATLUCKYBASTARD("news")
-check(news:IsShown() and news.__points[1][1] == "CENTER" and drew("Version 0.9.5") and drew("Version 0.9.1"),
-      "/tlb news shows it again, back in the middle, with the versions before")
+check(news:IsShown() and news.__points[1][1] == "CENTER" and drew("Version 0.9.5") and drew("Version 1.0.0")
+      and drew("Version " .. ns.NEWS[1].version) and not drew("Version 0.9.1"),
+      "/tlb news shows it again, back in the middle: the three latest versions")
 news:Hide()
 -- A player who skipped versions gets the last three, the older ones marked.
 db.seenVersion = "0.8.4"
@@ -312,26 +313,51 @@ news:Hide()
 db.seenVersion = "0.9.5"
 ns.VERSION = "1.0.0"
 ns.UpdateMinimapButton()
-check(ns.NEWS[1].version == "1.0.0" and #ns.NewsPending() == 1 and ns.NewsPending()[1] == ns.NEWS[1] and mm.dot:IsShown(),
+local sync
+for _, e in ipairs(ns.NEWS) do
+    if e.version == "1.0.0" then sync = e end
+end
+check(sync ~= nil and #ns.NewsPending() == 1 and ns.NewsPending()[1] == sync and mm.dot:IsShown(),
       "updating from 0.9.5 to 1.0.0: one edition, a dot on the button")
 TEXTLOG = {}
 ns.ShowNews(false)
 check(drew("Version 1.0.0") and drew("Price sync") and not drew("Version 0.9.5"), "it tells of the price sync, and of that version alone")
 local said = false
-for _, item in ipairs(ns.NEWS[1].items) do
+for _, item in ipairs(sync.items) do
     if item.title == "Price sync" and item.text:find("hidden messages, never chat", 1, true)
        and item.text:find("turns it off", 1, true) and item.show then said = true end
 end
 check(said, "saying that it is hidden messages, and where to turn it off")
 TEXTLOG = {}
-for _, item in ipairs(ns.NEWS[1].items) do
+for _, item in ipairs(sync.items) do
     if item.show then item.show() end
 end
-local lootPage
+local lootPage, endPage
 for _, page in ipairs(ns.OPTION_PAGES) do
     if page.name == "Loot" then lootPage = page end
+    if page.name == "End of run" then endPage = page end
 end
 check(ThatLuckyBastardOptionsFrame:IsShown() and lootPage and lootPage:IsShown(), "its button opens the Options on Loot, where the switch is")
+ThatLuckyBastardOptionsFrame:Hide()
+news:Hide()
+-- 1.1.0: Gargul awards, and the Hype race as a beta.
+db.seenVersion = "1.0.1"
+ns.VERSION = "1.1.0"
+ns.UpdateMinimapButton()
+local latest = ns.NEWS[1]
+check(latest.version == "1.1.0" and #ns.NewsPending() == 1 and ns.NewsPending()[1] == latest and mm.dot:IsShown(),
+      "updating from 1.0.1 to 1.1.0: one edition, a dot on the button")
+TEXTLOG = {}
+ns.ShowNews(false)
+check(drew("Version 1.1.0") and drew("Gargul awards") and drew("Hype (beta)") and not drew("Version 1.0.0"),
+      "it tells of the Gargul awards and of the Hype race, and of that version alone")
+local opened = {}
+for _, item in ipairs(latest.items) do
+    item.show()
+    opened[item.title] = (lootPage:IsShown() and "Loot") or (endPage:IsShown() and "End of run") or "?"
+end
+check(opened["Gargul awards"] == "Loot" and opened["Hype (beta)"] == "End of run",
+      "each button opens the page its switch is on")
 ThatLuckyBastardOptionsFrame:Hide()
 news:Hide()
 main:Hide()

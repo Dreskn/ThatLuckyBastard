@@ -17,6 +17,19 @@ local MAX_EDITIONS = 3 -- versions in one list, for a player who skipped some
 
 ns.NEWS = {
     {
+        version = "1.1.0",
+        items = {
+            { title = "Gargul awards",
+              text = "An item awarded with Gargul counts for who got it, not for the master looter who picked "
+                  .. "it up. Options, Loot turns it off.",
+              label = "Open", show = function() ns.ShowOptions("Loot") end },
+            { title = "Hype (beta)",
+              text = "A second end-of-run race, overreacting: captions, arrows, a replay, stamps and confetti. "
+                  .. "Off until you switch it on under Options, End of run.",
+              label = "Open", show = function() ns.ShowOptions("End of run") end },
+        },
+    },
+    {
         version = "1.0.0",
         items = {
             { title = "Price sync",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+### New
+
+- Gargul: an item awarded with Gargul counts for who got it, not for the master looter (Options â€º Loot).
+- Hype (beta): a louder end-of-run race, off until you switch it on (Options â€º End of run).
+- Restart the game after updating.
+
 ## 1.0.1
 
 ### New
