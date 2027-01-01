@@ -349,7 +349,8 @@ check(latest.version == "1.1.0" and #ns.NewsPending() == 1 and ns.NewsPending()[
       "updating from 1.0.1 to 1.1.0: one edition, a dot on the button")
 TEXTLOG = {}
 ns.ShowNews(false)
-check(drew("Version 1.1.0") and drew("Gargul awards") and drew("Hype (beta)") and not drew("Version 1.0.0"),
+check(drew("Version 1.1.0") and drew("Gargul awards") and drew("Hype (beta)") and drew("Meter look")
+      and not drew("Version 1.0.0"),
       "it tells of the Gargul awards and of the Hype race, and of that version alone")
 local opened = {}
 for _, item in ipairs(latest.items) do

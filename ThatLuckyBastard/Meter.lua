@@ -14,18 +14,18 @@ local _, ns = ...
 -- as big as it was, locked and open if it was, from one session to the
 -- next (db.meter). Its height is always whole rows; rows that do not fit
 -- are a turn of the mouse wheel away. The options say whether a row shows
--- the rank, the share and the award, how solid its background is (its
--- skin, title bar and the rows' own ground fade; bars, names and figures
--- stay), and whether the meter opens by itself as a run starts and shuts
--- as you leave (see ns.MeterAuto). A cog beside the padlock opens that
--- page of the options. Its
--- title bar is slimmer than the other windows', and names the dungeon the
--- way players do: RFC, SFK, ZF.
+-- the rank, the share and the award; its look: how tall a row is, how far
+-- apart the rows are, how big their text, and how solid the meter is, in
+-- three parts (the background: its skin, title bar and the rows' own
+-- ground; the bars; the text, its title included); and whether the meter
+-- opens by itself as a run starts and shuts as you leave (see
+-- ns.MeterAuto). A cog beside the padlock opens that page of the options.
+-- Its title bar is slimmer than the other windows', and names the dungeon
+-- the way players do: RFC, SFK, ZF.
 
 local WIDTH = 270
 local BAR_H = 22      -- the title bar, in the Modern and Receipt themes
-local ROW_H, ROW_GAP = 20, 2
-local PITCH = ROW_H + ROW_GAP
+local ROW_H, ROW_GAP = 20, 2 -- a row and the space under it, until the options say otherwise
 local PAD = 4         -- around the rows, the same on every side
 local CORNER = 12     -- the grip that sizes the window, and the padlock beside it
 local LOCK = "Interface\\AddOns\\ThatLuckyBastard\\Media\\lock" -- locked on the left half, open on the right
@@ -47,6 +47,7 @@ scroll:SetScrollChild(rowsFrame)
 scroll:EnableMouseWheel(true)
 
 local emptyText = ui:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+frame.meterEmpty = emptyText
 
 local rowsByName, spare = {}, {} -- the rows on show, by player; and the ones put aside
 local shownRun, shownLive        -- the run the rows are for, and whether it was going on
@@ -54,14 +55,37 @@ local top = -(BAR_H + 2)         -- where the rows start under the title bar (th
 local offset = 0                 -- rows scrolled past
 local moving = false             -- bars or rows still on their way
 local sizing = false             -- the grip held: the height follows the mouse until let go
+-- A row's height, the space under it and the two together, as the options
+-- have them (see Measure).
+local rowH, rowGap, pitch = ROW_H, ROW_GAP, ROW_H + ROW_GAP
+local placed = false             -- put back where it was, as big as it was (at login)
 local Draw
 
--- How tall the window is for `n` rows, and how many rows fit it.
+-- How tall the window is for `n` rows, how many rows fit it, and the
+-- whole number of rows its height is nearest to.
 local function Height(n)
-    return -top + PAD + n * PITCH - ROW_GAP + PAD
+    return -top + PAD + n * pitch - rowGap + PAD
 end
 local function Visible()
-    return math.max(1, math.floor((frame:GetHeight() + top - 2 * PAD + ROW_GAP) / PITCH))
+    return math.max(1, math.floor((frame:GetHeight() + top - 2 * PAD + rowGap) / pitch))
+end
+local function Whole()
+    return math.max(1, math.floor((frame:GetHeight() + top - 2 * PAD + rowGap) / pitch + 0.5))
+end
+
+-- Takes the rows' measures from the options. When one has changed, the
+-- window keeps as many rows as it had, and the size kept for the next
+-- login follows.
+local function Measure()
+    local o = ns.db.options
+    local h, gap = o.meterHeight or ROW_H, o.meterGap or ROW_GAP
+    if h == rowH and gap == rowGap then return end
+    local n = Whole()
+    rowH, rowGap, pitch = h, gap, h + gap
+    if sizing then return end
+    frame:SetHeight(Height(n))
+    local m = ns.db.meter
+    if m and m.h then m.h = frame:GetHeight() end
 end
 local function Count()
     local n = 0
@@ -103,7 +127,7 @@ local function NewRow()
     if r then return r end
     r = CreateFrame("Button", nil, rowsFrame)
     r.meterRow = true
-    r:SetHeight(ROW_H)
+    r:SetHeight(rowH)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
     r.bar = r:CreateTexture(nil, "BORDER")
@@ -140,40 +164,63 @@ local function Release(name)
     spare[#spare + 1] = r
 end
 
+-- Gives a text the font object named `name`, at `size` times that font's
+-- own size. The size is worked out from the font object, never from the
+-- text: a text given the font object it already has keeps the font it
+-- was given since (SetFont), so going by the text's own size would
+-- multiply it at every draw, and 100% would not bring it back.
+local function Font(fs, name, size)
+    fs:SetFontObject(name)
+    local object = _G[name]
+    if not (object and object.GetFont) then return end
+    local path, px, flags = object:GetFont()
+    if path and px then fs:SetFont(path, math.floor(px * size + 0.5), flags) end
+end
+
 -- Gives a row the theme's look: Modern a flat bar in the class colour,
 -- Classic the game's own bar texture in it, Receipt a strip of paper with
 -- the bar printed in light ink and the text in ink.
 local function Paint(r, theme, o)
     local p = r.p
-    -- What the options leave out, the others close up on.
+    local size = o.meterFont or 1 -- the text's size, next to the theme's own
+    r:SetHeight(rowH)
+    -- What the options leave out, the others close up on. The rank and the
+    -- share have the room their figures take at that size.
     r.rank:SetShown(o.meterRank and true or false)
+    r.rank:SetWidth(14 * size)
     r.share:SetShown(o.meterShare and true or false)
+    r.share:SetWidth(30 * size)
     r.value:ClearAllPoints()
     if o.meterShare then r.value:SetPoint("RIGHT", r.share, "LEFT", -4, 0) else r.value:SetPoint("RIGHT", -4, 0) end
     r.label:ClearAllPoints()
-    r.label:SetPoint("LEFT", o.meterRank and 22 or 6, 0)
+    r.label:SetPoint("LEFT", o.meterRank and (8 + 14 * size) or 6, 0)
     r.label:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
     local c = p.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
     local cr, cg, cb = c and c.r or 0.6, c and c.g or 0.6, c and c.b or 0.6
     local paper = theme == "receipt"
-    local back = o.meterBack or 1 -- the rows' ground fades with the window's (the option)
+    -- How solid each part is (the options): the rows' ground goes with the
+    -- window's, the bar and the text each their own way.
+    local back, bars, text = o.meterBack or 1, o.meterBars or 1, o.meterText or 1
     if theme == "classic" then
         r.bar:SetTexture(BAR)
-        r.bar:SetVertexColor(cr, cg, cb, 0.9)
+        r.bar:SetVertexColor(cr, cg, cb, 0.9 * bars)
         r.bg:SetColorTexture(0, 0, 0, 0.35 * back)
     elseif paper then
-        r.bar:SetColorTexture(ns.INK[1], ns.INK[2], ns.INK[3], 0.16)
+        r.bar:SetColorTexture(ns.INK[1], ns.INK[2], ns.INK[3], 0.16 * bars)
         r.bar:SetVertexColor(1, 1, 1, 1)
         r.bg:SetColorTexture(ns.PAPER[1], ns.PAPER[2], ns.PAPER[3], back)
     else
-        r.bar:SetColorTexture(cr, cg, cb, 0.6)
+        r.bar:SetColorTexture(cr, cg, cb, 0.6 * bars)
         r.bar:SetVertexColor(1, 1, 1, 1)
         r.bg:SetColorTexture(1, 1, 1, 0.04 * back)
     end
     local font = paper and "ThatLuckyBastardReceiptInk" or "GameFontHighlightSmall"
     local strong = paper and ns.INK or { 1, 1, 1 }
     local soft = paper and ns.INK_GREY or { 0.7, 0.7, 0.7 }
-    for _, fs in ipairs({ r.rank, r.label, r.value, r.share }) do fs:SetFontObject(font) end
+    for _, fs in ipairs({ r.rank, r.label, r.value, r.share }) do
+        Font(fs, font, size)
+        fs:SetAlpha(text)
+    end
     r.label:SetTextColor(strong[1], strong[2], strong[3])
     r.value:SetTextColor(strong[1], strong[2], strong[3])
     r.rank:SetTextColor(soft[1], soft[2], soft[3])
@@ -205,17 +252,21 @@ end
 
 local function Scroll()
     offset = math.max(0, math.min(offset, Count() - Visible()))
-    scroll:SetVerticalScroll(offset * PITCH)
+    scroll:SetVerticalScroll(offset * pitch)
 end
 
 function Draw()
+    Measure() -- before the theme's title bar moves the rows: as many rows as it had
     local flat, t = ns.ApplyWindowTheme(skins, title)
     top = t
     local theme = ns.ThemeName()
+    local o = ns.db.options
     -- How solid the background is: the theme's skin (ground, title bar,
-    -- cross), not what is drawn on it.
-    local back = ns.db.options.meterBack or 1
+    -- cross), not what is drawn on it. The title goes with the text.
+    local back = o.meterBack or 1
     for _, skin in pairs(skins) do skin:SetAlpha(back) end
+    title:SetAlpha(o.meterText or 1)
+    emptyText:SetAlpha(o.meterText or 1)
     scroll:ClearAllPoints()
     scroll:SetPoint("TOPLEFT", PAD, top - PAD)
     scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
@@ -224,7 +275,7 @@ function Draw()
     -- a height in between (sized by hand, or another theme's title bar)
     -- goes to the nearest whole number of rows.
     if not sizing then
-        local n = math.max(1, math.floor((frame:GetHeight() + top - 2 * PAD + ROW_GAP) / PITCH + 0.5))
+        local n = Whole()
         if math.abs(frame:GetHeight() - Height(n)) >= 0.5 then frame:SetHeight(Height(n)) end
     end
     if frame.corner then frame.corner.Paint(theme) end
@@ -266,7 +317,6 @@ function Draw()
         return a.name < b.name
     end)
     local lead = list[1] and list[1].market or 0
-    local o = ns.db.options
     local paper = theme == "receipt"
     local stamp = paper and ("|cff%02x%02x%02x"):format(ns.RECEIPT_ACCENT[1] * 255 + 0.5,
         ns.RECEIPT_ACCENT[2] * 255 + 0.5, ns.RECEIPT_ACCENT[3] * 255 + 0.5) or "|cffffd100"
@@ -276,11 +326,11 @@ function Draw()
         if not r then
             r = NewRow()
             rowsByName[p.name] = r
-            r.y, r.w = (i - 1) * PITCH, 0 -- a new row starts in its place, its bar empty
+            r.y, r.w = (i - 1) * pitch, 0 -- a new row starts in its place, its bar empty
         end
         keep[p.name] = true
         r.p, r.won = p, awards[p.name]
-        r.ty = (i - 1) * PITCH
+        r.ty = (i - 1) * pitch
         r.tw = lead > 0 and p.market / lead or 0
         r.pct = sum.market > 0 and (math.floor(p.market / sum.market * 100 + 0.5) .. "%") or ""
         Paint(r, theme, o)
@@ -297,7 +347,7 @@ function Draw()
     for name in pairs(rowsByName) do
         if not keep[name] then Release(name) end
     end
-    rowsFrame:SetSize(width, math.max(1, #list * PITCH))
+    rowsFrame:SetSize(width, math.max(1, #list * pitch))
     Scroll()
     Animate(0)
     moving = true
@@ -334,8 +384,14 @@ function ns.MeterRefresh()
         if frame:IsShown() then Draw() end
     end)
 end
+-- Shut, it still follows the rows' measures, so that it opens, and is
+-- kept, with as many rows as it had.
 local function Redraw()
-    if frame:IsShown() then Draw() end
+    if frame:IsShown() then
+        Draw()
+    elseif placed then
+        Measure()
+    end
 end
 ns.OnRerender(Redraw)
 ns.OnRunShown(Redraw)
@@ -517,6 +573,11 @@ events:SetScript("OnEvent", function(_, event)
     end
     local _, t = ns.ApplyWindowTheme(skins, title)
     top = t
+    -- The rows' measures first: the size kept was for them.
+    local o = ns.db.options
+    rowH, rowGap = o.meterHeight or ROW_H, o.meterGap or ROW_GAP
+    pitch = rowH + rowGap
     if m.w and m.h then frame:SetSize(m.w, m.h) else frame:SetHeight(Height(ROWS)) end
+    placed = true
     if m.shown then frame:Show() end
 end)

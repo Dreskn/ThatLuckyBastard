@@ -492,10 +492,16 @@ ns.SetTheme("receipt")
 check(Is(cog.icon.__tint, 0.165, 0.153, 0.141), "in ink on the Receipt's paper, like the padlock")
 ns.SetTheme("modern")
 
-print("-- how solid the background is")
-local slider
+print("-- its look: a slider each")
+local sliders = {}
 for _, w in ipairs(FRAMES) do
-    if w.__kind == "Slider" and rawget(w, "tipTitle") == "Background" then slider = w end
+    if w.__kind == "Slider" and rawget(w, "tipTitle") then sliders[w.tipTitle] = w end
+end
+-- A slider dragged to a value: its script hears of it.
+local function Slide(name, value)
+    local w = sliders[name]
+    w.__value = value
+    w.__scripts.OnValueChanged(w, value)
 end
 local function Skins()
     local list = {}
@@ -506,30 +512,173 @@ local function Skins()
     end
     return list
 end
-check(db.options.meterBack == 1 and slider ~= nil, "solid to begin with; a Background slider on the Meter page")
+local function Near(a, b) return a ~= nil and math.abs(a - b) < 0.0001 end
+local x = db.options
+local count = 0
+for _ in pairs(sliders) do count = count + 1 end
+check(count == 6 and sliders["Bar height"] and sliders["Spacing"] and sliders["Text size"]
+      and sliders["Opacity: Background"] and sliders["Opacity: Bars"] and sliders["Opacity: Text"],
+      "six sliders on the Meter page: bar height, spacing, text size, and three opacities")
+check(x.meterHeight == 20 and x.meterGap == 2 and x.meterFont == 1 and x.meterBack == 1 and x.meterBars == 1
+      and x.meterText == 1 and x.meterLink == false, "to begin with: the look it always had, solid, not linked")
 local s = Enter(7801, "Clear Keep")
 Picks("me", five)
+Picks("Bob", four)
 ns.Rerender()
-local _, rows = Rows()
-local row = rows and rows[1]
-slider.__scripts.OnValueChanged(slider, 0.42)
-check(db.options.meterBack == 0.4, "the slider moves in steps of 5%: " .. tostring(db.options.meterBack))
+local any = Rows()[1]
+check(any ~= nil and any.bar.__color[4] == 0.6 and (any.label.__alpha or 1) == 1 and (meter.meterTitle.__alpha or 1) == 1
+      and any.label.__size == 10, "a row as it always was: its bar, its text whole and at the theme's size")
+
+print("-- how solid: the background")
+TEXTLOG = {}
+Slide("Opacity: Background", 0.42)
+check(x.meterBack == 0.4 and Drew("40%"), "the slider moves in steps of 5%, its figure beside it: " .. tostring(x.meterBack))
 local alphas = Skins()
 local all = #alphas >= 3
 for _, a in ipairs(alphas) do
     if a ~= 0.4 then all = false end
 end
 check(all, ("the meter's skins fade with it, in every theme (%d)"):format(#alphas))
-local any
+check(Near(any.bg.__color[4], 0.04 * 0.4), "and the rows' own ground")
+check(any.bar.__color[4] == 0.6 and any.label.__alpha == 1 and meter.meterTitle.__alpha == 1 and x.meterBars == 1
+      and x.meterText == 1, "the bars and the text stay as they are")
+
+print("-- the bars")
+Slide("Opacity: Bars", 0.5)
+check(x.meterBars == 0.5 and Near(any.bar.__color[4], 0.6 * 0.5), "the bars fade by their own slider")
+check(x.meterBack == 0.4 and x.meterText == 1 and any.label.__alpha == 1 and Near(any.bg.__color[4], 0.04 * 0.4),
+      "the background and the text where they were")
+ns.SetTheme("classic")
+check(Near(any.bar.__tint[4], 0.9 * 0.5), "Classic's bars too")
+ns.SetTheme("receipt")
+check(Near(any.bar.__color[4], 0.16 * 0.5) and Near(any.bg.__color[4], 0.4), "and the Receipt's, printed lighter")
+ns.SetTheme("modern")
+
+print("-- the text")
+Slide("Opacity: Text", 0.25)
+check(x.meterText == 0.25 and any.label.__alpha == 0.25 and any.value.__alpha == 0.25 and any.rank.__alpha == 0.25
+      and any.share.__alpha == 0.25, "names, figures, ranks and shares fade by theirs")
+check(meter.meterTitle.__alpha == 0.25 and meter.meterEmpty.__alpha == 0.25, "and the meter's title, and \"No run yet.\"")
+check(x.meterBars == 0.5 and x.meterBack == 0.4 and Near(any.bar.__color[4], 0.3), "the bars and the background where they were")
+
+print("-- linked, the three move as one")
+local link
 for _, w in ipairs(FRAMES) do
-    if rawget(w, "meterRow") and w:IsShown() then any = w end
+    if rawget(w, "label") == "Link" then link = w end
 end
-check(any and math.abs(any.bg.__color[4] - 0.04 * 0.4) < 0.0001, "and the rows' own ground")
-check(any and any.bar.__color[4] == 0.6 and (any.label.__alpha or 1) == 1, "the bars and the names stay as they are")
-slider.__scripts.OnValueChanged(slider, 0)
-check(db.options.meterBack == 0 and Skins()[1] == 0, "down to nothing")
+check(link ~= nil and link.tip == "The three move as one." and link.bracket[1].__color[4] == 0.15 and #link.bracket == 3,
+      "a Link box at the bracket that joins the three, dim while they are apart")
+link.__scripts.OnClick(link)
+check(x.meterLink == true and x.meterBack == 0.4 and x.meterBars == 0.5 and x.meterText == 0.25,
+      "ticked: linked, and nothing has moved yet")
+check(link.bracket[1].__color[4] == 1 and link.bracket[2].__color[4] == 1 and link.bracket[3].__color[4] == 1,
+      "the bracket lights up")
+-- Linked and apart, as saved: the options put each slider at its own
+-- value (as they do when first opened), which is not a hand on a slider.
+x.meterBack, x.meterBars, x.meterText = 0.2, 0.7, 0.9
+ns.OptionKit.Sync()
+check(x.meterBack == 0.2 and x.meterBars == 0.7 and x.meterText == 0.9,
+      "the options drawn again move nothing either: only a hand on a slider does")
+check(sliders["Opacity: Background"].__value == 0.2 and sliders["Opacity: Bars"].__value == 0.7
+      and sliders["Opacity: Text"].__value == 0.9, "each slider at its own value")
+TEXTLOG = {}
+Slide("Opacity: Text", 0.6)
+check(x.meterBack == 0.6 and x.meterBars == 0.6 and x.meterText == 0.6, "one slider moved: all three have its value")
+check(sliders["Opacity: Background"].__value == 0.6 and sliders["Opacity: Bars"].__value == 0.6 and Drew("60%"),
+      "the other two sliders go with it, and their figures")
+check(Skins()[1] == 0.6 and Near(any.bar.__color[4], 0.36) and any.label.__alpha == 0.6, "and so does the meter")
+Slide("Bar height", 24)
+check(x.meterHeight == 24 and x.meterBack == 0.6 and x.meterFont == 1 and x.meterGap == 2,
+      "the link is the opacities': another slider moves alone")
+Slide("Bar height", 20)
+link.__scripts.OnClick(link)
+Slide("Opacity: Bars", 1)
+check(x.meterLink == false and x.meterBars == 1 and x.meterBack == 0.6 and x.meterText == 0.6
+      and link.bracket[1].__color[4] == 0.15, "unticked: each on its own again")
+Slide("Opacity: Background", 0)
+Slide("Opacity: Text", 0)
+check(x.meterBack == 0 and Skins()[1] == 0 and any.label.__alpha == 0, "down to nothing")
+Slide("Opacity: Background", 1)
+Slide("Opacity: Text", 1)
+
+print("-- bar height and spacing")
+meter:SetHeight(Tall(5))
+ns.Rerender()
+Settle()
+local grown = db.meter.h
+Slide("Bar height", 30)
+check(x.meterHeight == 30 and any.__h == 30, "a row is as tall as the slider says")
+check(meter:GetHeight() == TOP + 4 + 5 * 32 - 2 + 4, "the window keeps its five rows: " .. meter:GetHeight())
+check(db.meter.h == meter:GetHeight() and db.meter.h ~= grown, "and that is the size kept for the next login")
+Settle()
+local list = Rows()
+check(#list >= 2 and list[2].ty == 32 and list[2].y == 32 and list[2].__h == 30,
+      "the second row a row and its space lower")
+Slide("Spacing", 0)
+check(x.meterGap == 0 and meter:GetHeight() == TOP + 4 + 5 * 30 + 4, "no space between rows: five rows still")
+Settle()
+check(Rows()[2].ty == 30, "the rows close up")
+Slide("Bar height", 11.6)
+check(x.meterHeight == 12, "in whole numbers: " .. tostring(x.meterHeight))
+meter:Hide()
+Slide("Bar height", 20)
+Slide("Spacing", 2)
+check(meter:GetHeight() == Tall(5) and db.meter.h == Tall(5), "shut, it follows all the same: five rows as they were")
+Fire("PLAYER_LOGIN")
+check(meter:GetHeight() == Tall(5), "and at the next login")
+x.meterHeight = 30
+db.meter.h = TOP + 4 + 3 * 32 - 2 + 4
+Fire("PLAYER_LOGIN")
+meter:Show()
+check(meter:GetHeight() == TOP + 4 + 3 * 32 - 2 + 4, "a size kept for taller rows is three of them at login, not four short ones")
+Slide("Bar height", 20)
+meter:SetHeight(Tall(5))
+ns.Rerender()
+
+print("-- text size")
+any = Rows()[1]
+Slide("Text size", 1.52)
+check(x.meterFont == 1.5 and any.label.__size == 15 and any.value.__size == 15 and any.rank.__size == 15
+      and any.share.__size == 15, "the rows' text half as big again, in steps of 10%: " .. tostring(any.label.__size))
+check(any.rank.__w == 21 and any.share.__w == 45 and any.label.__points[1][2] == 29,
+      "the rank and the share have the room their figures take")
+-- Every draw gives the size anew: it is the font's own size times the
+-- option, not the text's size times the option once more.
+ns.Rerender()
+ns.Rerender()
+Slide("Spacing", 6)
+Slide("Spacing", 2)
+Slide("Bar height", 28)
+Slide("Bar height", 20)
+Settle()
+check(any.label.__size == 15 and any.rank.__size == 15, "drawn again, and with other sliders moved, it is the same size: "
+      .. tostring(any.label.__size))
+ns.SetTheme("receipt")
+check(any.label.__size == 18, "the Receipt's own font is 12 high: half as big again is 18")
+Slide("Text size", 1.3)
+check(any.label.__size == 16, "a whole number of points: 15.6 is 16")
+Slide("Text size", 1.5)
+ns.SetTheme("modern")
+check(any.label.__size == 15, "and back in Modern")
+Slide("Text size", 1)
+check(x.meterFont == 1 and any.label.__size == 10 and any.value.__size == 10 and any.rank.__w == 14
+      and any.label.__points[1][2] == 22, "back at 100%: the theme's own size again: " .. tostring(any.label.__size))
+
+print("-- found by the search, put back by Defaults")
+local found = ns.FindOptions("opacity")
+check(#found == 3 and found[1].tipTitle == "Opacity: Background", "\"opacity\" finds the three")
+check(#ns.FindOptions("transparency") == 3, "and so does \"transparency\"")
+found = ns.FindOptions("bar height")
+check(#found == 1 and ns.OPTION_PAGES[found[1].page].name == "Meter", "\"bar height\" finds its slider, on the Meter page")
+Slide("Opacity: Bars", 0.3)
+Slide("Text size", 1.2)
+Slide("Spacing", 5)
+link.__scripts.OnClick(link)
+Slide("Bar height", 26)
 StaticPopupDialogs.THATLUCKYBASTARD_DEFAULTS.OnAlt()
-check(db.options.meterBack == 1, "Defaults on the Meter page: solid again")
+check(x.meterHeight == 20 and x.meterGap == 2 and x.meterFont == 1 and x.meterBack == 1 and x.meterBars == 1
+      and x.meterText == 1 and x.meterLink == false, "Defaults on the Meter page: the look it always had")
+check(sliders["Bar height"].__value == 20 and sliders["Opacity: Bars"].__value == 1, "the sliders back where they were")
 ThatLuckyBastardOptionsFrame:Hide()
 Stop()
 meter.__over = false

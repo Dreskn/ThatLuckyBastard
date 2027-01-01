@@ -27,6 +27,10 @@ ns.NEWS = {
               text = "A second end-of-run race, overreacting: captions, arrows, a replay, stamps and confetti. "
                   .. "Off until you switch it on under Options, End of run.",
               label = "Open", show = function() ns.ShowOptions("End of run") end },
+            { title = "Meter look",
+              text = "Bar height, spacing and text size, and how solid the background, the bars and the text "
+                  .. "are: a slider each, and a Link box to move the three together. Options, Meter.",
+              label = "Open", show = function() ns.ShowOptions("Meter", true) end },
         },
     },
     {

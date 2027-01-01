@@ -38,7 +38,7 @@ local currentPage = 1
 local navY = -34 -- under the search box
 local flat = false
 local scaleSlider, scaleValue
-local meterSlider, meterValue -- how solid the meter's background is
+local meterLook = {} -- the meter's sliders: { key =, slider =, value = its figure, ... }, and .Show
 local hueSliders = {} -- the custom accent's three values
 local Sync
 
@@ -715,31 +715,111 @@ end
 ----------------------------------------------------------------------
 
 do
-    local p = NewPage("Meter", { "meterRank", "meterShare", "meterAward", "meterOpen", "meterClose", "meterBack" })
+    local p = NewPage("Meter", { "meterRank", "meterShare", "meterAward", "meterOpen", "meterClose", "meterHeight",
+                                 "meterGap", "meterFont", "meterBack", "meterBars", "meterText", "meterLink" })
     p.preview = "meter"
 
-    -- How solid its background is: the meter beside the options shows it
-    -- as the slider moves.
+    -- Its look, a slider each: the meter beside the options shows it as
+    -- one moves. How solid it is comes in three parts (background, bars,
+    -- text), joined by a bracket with the Link box: linked, the three
+    -- move as one.
     Section(p, "Look")
-    RowLabel(p, "Background")
-    local s = Slider(p, 180, ROW_X, p.y - 3)
-    s:SetMinMaxValues(0, 1)
-    s:SetValueStep(0.05)
-    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
-    meterValue = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    meterValue:SetPoint("TOPLEFT", ROW_X + 192, p.y - 5)
-    s:SetScript("OnValueChanged", function(_, value)
-        if not ns.db then return end
-        value = math.floor(value * 20 + 0.5) / 20
-        meterValue:SetText(("%d%%"):format(value * 100 + 0.5))
-        if (Opt().meterBack or 1) ~= value then
-            Opt().meterBack = value
-            ns.Rerender()
+    local setting = false -- the sliders being put where the options have them: nobody moved one
+    -- Gives a slider's option its value, and the other two theirs when
+    -- the three are linked. Returns whether anything changed.
+    local function Set(part, value)
+        local x, changed = Opt(), false
+        for _, other in ipairs(meterLook) do
+            local too = part.linked and other.linked and x.meterLink
+            if (other == part or too) and x[other.key] ~= value then
+                x[other.key] = value
+                changed = true
+            end
         end
-    end)
-    Tip(s, "Background", "How solid the meter's background and title bar are. Bars, names and figures stay.")
-    meterSlider = s
-    p.y = p.y - ROW_H - 2
+        return changed
+    end
+    -- The sliders and their figures as the options have them; `but`, the
+    -- slider under the mouse, is where it is already.
+    function meterLook.Show(but)
+        setting = true
+        for _, part in ipairs(meterLook) do
+            local v = Opt()[part.key] or ns.OPTION_DEFAULTS[part.key]
+            if part.slider ~= but then part.slider:SetValue(v) end
+            part.value:SetText(part.percent and ("%d%%"):format(v * 100 + 0.5) or ("%d"):format(v + 0.5))
+        end
+        setting = false
+    end
+    -- A slider `width` wide from `x` on the row, its figure after it.
+    -- def = { name, key, lowest, highest, steps to one, in percent, tip }.
+    local function Part(def, x, width)
+        local s = Slider(p, width, x, p.y - 3)
+        s:SetMinMaxValues(def[3], def[4])
+        s:SetValueStep(1 / def[5])
+        if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+        local part = { key = def[2], slider = s, percent = def[6], linked = def.linked }
+        part.value = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        part.value:SetPoint("TOPLEFT", x + width + 12, p.y - 5)
+        s:SetScript("OnValueChanged", function(self, value)
+            if setting or not ns.db then return end
+            value = math.floor(value * def[5] + 0.5) / def[5]
+            if Set(part, value) then
+                meterLook.Show(self)
+                ns.Rerender()
+            end
+        end)
+        Tip(s, def[1], def[7])
+        s.page, s.words = p.index, def.words -- found by the search box, by these words too
+        findable[#findable + 1] = s
+        meterLook[#meterLook + 1] = part
+    end
+    for _, def in ipairs({
+        { "Bar height", "meterHeight", 12, 40, 1, false, "How tall each row is." },
+        { "Spacing", "meterGap", 0, 8, 1, false, "The space between rows." },
+        { "Text size", "meterFont", 0.6, 2, 10, true, "The rows' names and figures." },
+    }) do
+        RowLabel(p, def[1])
+        Part(def, ROW_X, 180)
+        p.y = p.y - ROW_H - 2
+    end
+
+    -- Opacity: three rows under one name, each part named before its slider.
+    RowLabel(p, "Opacity")
+    local y0 = p.y
+    local link
+    for i, def in ipairs({
+        { "Background", "meterBack", 0, 1, 20, true, "The window and its title bar." },
+        { "Bars", "meterBars", 0, 1, 20, true, "Each row's bar." },
+        { "Text", "meterText", 0, 1, 20, true, "Names, figures and the title." },
+    }) do
+        local name = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        name:SetPoint("TOPLEFT", ROW_X, p.y - 5)
+        name:SetText(def[1])
+        def[1], def.linked, def.words = "Opacity: " .. def[1], true, "transparency alpha"
+        Part(def, ROW_X + 68, 120)
+        if i == 2 then -- beside the middle one, at the bracket
+            link = MakeCheck(p, ROW_X + 242, Def({ "Link", "meterLink", "The three move as one." }))
+        end
+        p.y = p.y - ROW_H - 2
+    end
+    -- The bracket that joins the three, lit while they are linked.
+    local bx, by, bh = ROW_X + 232, y0 - 11, 2 * (ROW_H + 2)
+    link.bracket = {}
+    for i, at in ipairs({ { bx, by, 6, 1 }, { bx + 5, by, 1, bh + 1 }, { bx, by - bh, 6, 1 } }) do
+        local t = p:CreateTexture(nil, "ARTWORK")
+        t:SetPoint("TOPLEFT", at[1], at[2])
+        t:SetSize(at[3], at[4])
+        link.bracket[i] = t
+    end
+    live[#live + 1] = function()
+        local hue = flat and ns.ThemeAccent() or GOLD
+        for _, t in ipairs(link.bracket) do
+            if Opt().meterLink then
+                t:SetColorTexture(hue[1], hue[2], hue[3], 1)
+            else
+                t:SetColorTexture(1, 1, 1, 0.15)
+            end
+        end
+    end
 
     Section(p, "Rows", "Each row always has the bar, the name and the total.")
     Boxes(p, {
@@ -1175,7 +1255,7 @@ local function Find(words)
         local page = w.page and pages[w.page]
         local name = w.label or w.tipTitle
         if page and page.name ~= "Basics" and name then
-            local text = (name .. " " .. (w.tip or "") .. " " .. page.name):lower()
+            local text = (name .. " " .. (w.tip or "") .. " " .. page.name .. " " .. (w.words or "")):lower()
             if text:find(words, 1, true) then found[#found + 1] = w end
         end
     end
@@ -1366,7 +1446,9 @@ local function ApplyTheme()
     end
     for _, c in ipairs(choices) do StyleChoice(c) end
 
-    for _, s in ipairs({ scaleSlider, meterSlider, hueSliders[1], hueSliders[2], hueSliders[3] }) do
+    local sliders = { scaleSlider, hueSliders[1], hueSliders[2], hueSliders[3] }
+    for _, part in ipairs(meterLook) do sliders[#sliders + 1] = part.slider end
+    for _, s in ipairs(sliders) do
         if flat then
             s:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
             local thumb = s:GetThumbTexture()
@@ -1405,9 +1487,7 @@ function Sync()
     local scale = Opt().scale or 1
     scaleSlider:SetValue(scale)
     scaleValue:SetText(("%d%%"):format(scale * 100 + 0.5))
-    local back = Opt().meterBack or 1
-    meterSlider:SetValue(back)
-    meterValue:SetText(("%d%%"):format(back * 100 + 0.5))
+    meterLook.Show()
     ns.UpdateMinimapButton()
     ns.Rerender()
 end

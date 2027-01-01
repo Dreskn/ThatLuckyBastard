@@ -4,8 +4,10 @@
 
 ### New
 
-- Gargul: an item awarded with Gargul counts for who got it, not for the master looter (Options â€º Loot).
-- Hype (beta): a louder end-of-run race, off until you switch it on (Options â€º End of run).
+- Gargul: an item awarded with Gargul counts for who got it, not for the master looter (Options › Loot).
+- Hype (beta): a louder end-of-run race, off until you switch it on (Options › End of run).
+- Meter: set the bar height, the spacing and the text size (Options › Meter).
+- Meter: fade the bars and the text as well as the background, one by one or linked.
 - Restart the game after updating.
 
 ## 1.0.1

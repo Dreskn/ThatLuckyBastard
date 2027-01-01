@@ -107,7 +107,14 @@ function known.SetScale(self, scale) self.__scale = scale end
 function known.GetScale(self) return self.__scale or 1 end
 -- The font a text was last given (a font object or its name), and whether
 -- a picture is drawn in grey.
+-- A text given a font object keeps the font it was given since with
+-- SetFont, as in the game (where the object it already has changes
+-- nothing): __size is that font's size, and what GetFont answers.
 function known.SetFontObject(self, font) self.__font = font end
+function known.SetFont(self, _, size)
+    self.__size = size
+    return true
+end
 function known.SetJustifyH(self, justify) self.__justify = justify end
 function known.GetFontObject(self) return self.__font end
 function known.SetDesaturated(self, on) self.__desaturated = on and true or false end
@@ -116,7 +123,7 @@ function known.IsDesaturated(self) return self.__desaturated == true end
 function known.SetEnabled(self, on) self.__enabled = on and true or false end
 function known.IsEnabled(self) return self.__enabled ~= false end
 function known.GetEffectiveScale() return 1 end
-function known.GetFont() return "font", 12, "" end
+function known.GetFont(self) return "font", rawget(self, "__size") or 12, "" end
 function known.GetName(self) return self.__name end
 function known.GetParent() return UIParent end
 function known.GetCenter() return 500, 400 end
@@ -124,7 +131,14 @@ function known.GetLeft() return 100 end
 function known.GetTop() return 600 end
 function known.GetPoint() return "CENTER", UIParent, "CENTER", 0, 0 end
 function known.GetNumPoints() return 1 end
-function known.GetValue() return 1 end
+-- A slider: given another value, its OnValueChanged hears of it, as in
+-- the game.
+function known.SetValue(self, value)
+    if rawget(self, "__value") == value then return end
+    self.__value = value
+    if self.__scripts.OnValueChanged then self.__scripts.OnValueChanged(self, value) end
+end
+function known.GetValue(self) return rawget(self, "__value") or 1 end
 function known.GetChecked() return false end
 function known.GetUnit() return nil end
 -- What players' pictures were drawn from: "model:<unit>", "portrait:<unit>"
@@ -169,6 +183,8 @@ function CreateFont(name)
     _G[name] = font
     return font
 end
+-- The game's own small font, 10 high.
+CreateFont("GameFontHighlightSmall"):SetFont("font", 10, "")
 
 UIParent = NewWidget("UIParent")
 GameTooltip = NewWidget("GameTooltip")

@@ -155,7 +155,17 @@ ns.OPTION_DEFAULTS = {
     meterAward = true,
     meterOpen = false,
     meterClose = false,
-    meterBack = 1,          -- how solid its background and title bar are, from 0 (clear) to 1
+    -- Its look. A row's height and the space under it; the rows' text next
+    -- to the theme's own size (1: as it is); and how solid it is, from 0
+    -- (clear) to 1, in three parts: the background and title bar, the
+    -- bars, the text. Linked, the options' three sliders move as one.
+    meterHeight = 20,
+    meterGap = 2,
+    meterFont = 1,
+    meterBack = 1,
+    meterBars = 1,
+    meterText = 1,
+    meterLink = false,
     tipPlayers = true,      -- a line about people you have run with, in their tooltip
     tipItems = true,        -- a line about items seen in your runs, in their tooltip
     -- The kinds of item that get that line (the window's categories).
