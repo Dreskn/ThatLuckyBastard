@@ -44,8 +44,18 @@ Hype.PACE = { lead = 1.9, span = 2.8, finaleIn = 2.2, finaleGap = 2.1, last = 0.
 -- Seconds. The hook's words, and when they go.
 local HOOK, HOOK_END = { 0, 0.35, 0.7 }, 1.5
 -- One of the three: from its entrance to its landing, and within that,
--- when its name comes, its word comes and goes, who gets it, its throw.
-local REVEAL, NAME_AT, WORD_AT, WORD_END, GOES_AT, FLY_AT = 1.87, 0.3, 0.85, 1.2, 1.2, 1.65
+-- when its name comes, its word, who gets it, its throw.
+local REVEAL, NAME_AT, WORD_AT, GOES_AT, FLY_AT = 1.87, 0.3, 0.85, 1.2, 1.65
+local COUNT = 0.5              -- its price counting up
+-- Words stay to be read, and fade while what comes next goes on: nothing
+-- waits for them (the user's ask of 2026-12-31, after seeing it in game).
+local HOOK_FADE, DIM_FADE = 0.5, 0.3   -- the hook after HOOK_END, and the dark under it
+local NTH_FADE = 0.3                   -- "#3", once who gets it is said
+local WORD_HOLD, WORD_FADE = 0.55, 0.5 -- its word: whole this long, then going this long
+local TEXT_FADE = 0.3                  -- its name and price, as it is thrown
+local GOES_FADE = 0.6                  -- who gets it, the ring and the arrows, once it is down
+local THEN_FADE = 0.5                  -- "and then...", after the black
+local TAG_FADE = 0.4                   -- the places, under the spotlight
 local BLACK = 0.3              -- the cut to black before the best
 -- After the best is down: the replay's tag, its two landings, its end;
 -- then the places.
@@ -81,12 +91,20 @@ local CONFETTI = { GOLD, { 1, 0.2, 0.33 }, { 0.25, 0.61, 1 }, { 0.67, 0.83, 0.45
 -- Its sounds, as Coins.SOUNDS: one of the game's own by name, with an id
 -- that plays where the name is missing. The race's own play as they do
 -- (a landing, the fanfare).
+-- Besides these: coins clink as a price counts up, the race's tension
+-- sound runs under each price and under the spotlight (Hype's `tense`),
+-- and a replayed landing sounds as the landing did. All of it follows
+-- Options > End of run > Sounds.
 Hype.SOUNDS = {
-    slam = { "IG_BACKPACK_CLOSE", 120 },   -- a word of the hook, a place
-    reveal = { "UI_EPICLOOT_TOAST", 120 }, -- one of the three comes in
-    word = { "RAID_WARNING", 8959 },       -- its word
-    robbed = { "IG_QUEST_FAILED", 847 },   -- the stamp on the last
-    stamp = { "LEVEL_UP", 888 },           -- the stamp on the winner, with the fanfare
+    drum = { "RAID_BOSS_EMOTE_WARNING", 12197 },        -- a word of the hook
+    reveal = { "UI_EPICLOOT_TOAST", 120 },              -- one of the three comes in
+    word = { "RAID_WARNING", 8959 },                    -- its word
+    goes = { "READY_CHECK", 8960 },                     -- who gets it
+    place = { "MAP_PING", 3175 },                       -- a place
+    robbed = { "IG_QUEST_FAILED", 847 },                -- the stamp on the last
+    stamp = { "LEVEL_UP", 888 },                        -- the stamp on the winner, with the fanfare
+    cheer = { "UI_70_CHALLENGE_MODE_KEYSTONE_UPGRADE" }, -- and this
+    cut = { "IG_ABILITY_PAGE_TURN", 836 },              -- the cut to the run as it is
 }
 
 local ov                -- everything laid over the columns, made the first time
@@ -96,6 +114,7 @@ local pics = {}         -- its pictures, by name
 local state = { words = {} } -- what is on show, for the tests (Hype.Now)
 local shakeX, shakeY = 0, 0
 local lastLoot          -- the last moment drawn, for the sounds
+local tension           -- the tension sound while it runs (its handle, or true)
 local current           -- what the race last laid out (for the tests)
 
 function Hype.On()
@@ -122,6 +141,10 @@ end
 local function EaseIn(k)
     k = math.max(0, math.min(1, k))
     return k * k
+end
+-- How much is left of something that began to go at `t1`, over `d` seconds.
+local function Left(loot, t1, d)
+    return math.max(0, math.min(1, 1 - (loot - t1) / d))
 end
 local function EaseBack(k)
     k = math.max(0, math.min(1, k))
@@ -171,9 +194,10 @@ end
 --   robbed   `col`, `t` (nil: see the top)
 --   winner   the winner's column; spotAt, stampAt, cutAt
 --   shakes, flashes, bursts, sounds   what goes with all that
+--   tense    when the tension sound runs: { from, to } each
 function Hype.Lay(lay)
     local plan, players = lay.plan, lay.players
-    local h = { beats = {}, tags = {}, shakes = {}, flashes = {}, bursts = {}, sounds = {} }
+    local h = { beats = {}, tags = {}, shakes = {}, flashes = {}, bursts = {}, sounds = {}, tense = {} }
     local function Shake(t, amp, d)
         h.shakes[#h.shakes + 1] = { t = t, a = amp, d = d or 0.28, p = #h.shakes * 1.7 }
     end
@@ -183,7 +207,7 @@ function Hype.Lay(lay)
 
     for k = 1, 3 do
         Shake(HOOK[k], 5, 0.2)
-        Sound(HOOK[k], "slam")
+        Sound(HOOK[k], "drum")
     end
     local last = plan.mainAt + 0.4
     for k, piece in ipairs(plan.finale) do
@@ -197,7 +221,11 @@ function Hype.Lay(lay)
         Flash(beat.L, FLASH_LAND[loud], 0.3)
         Burst(beat.L, HEARTS[loud])
         Sound(beat.S, "reveal")
+        for tick = 0, 5 do Sound(beat.S + NAME_AT + tick * COUNT / 6, "clink") end
         Sound(beat.S + WORD_AT, "word")
+        Sound(beat.S + GOES_AT, "goes")
+        -- Tension under the price, until the word; for the best, from the black.
+        h.tense[k] = { beat.S + (piece.finale == 1 and -BLACK or NAME_AT), beat.S + WORD_AT }
     end
     if h.best then
         local L = h.best.L
@@ -209,7 +237,7 @@ function Hype.Lay(lay)
             Shake(t, 12, 0.28)
             Flash(t, 0.4, 0.22)
             Burst(t, 10)
-            Sound(t, "slam")
+            Sound(t, "finale")
         end
         last = L + AFTER
     end
@@ -226,7 +254,7 @@ function Hype.Lay(lay)
         local t = last + 0.1 + TAG_GAP * (k - 1)
         h.tags[k] = { col = order[k], t = t, text = Ordinal(players[order[k]].rank) }
         Shake(t, 4, 0.18)
-        Sound(t, "slam")
+        Sound(t, "place")
     end
     if #players >= 3 and Whole(#players) then
         h.robbed = { col = order[1], t = h.tags[1].t + ROBBED_AT }
@@ -242,6 +270,9 @@ function Hype.Lay(lay)
     Burst(h.stampAt, 46)
     Sound(h.stampAt, "stamp")
     Sound(h.stampAt, "fanfare")
+    Sound(h.stampAt, "cheer")
+    Sound(h.cutAt, "cut")
+    h.tense[#h.tense + 1] = { h.spotAt, h.stampAt }
 
     -- What floats up the right edge at each big moment, and the confetti.
     local rnd = Random(#players * 977 + math.floor(plan.top))
@@ -495,27 +526,27 @@ end
 
 -- A red arrow, its tip at x, y, pointing along `ang` (clockwise from
 -- "to the right", as the screen reads), bobbing.
-local function Arrow(k, x, y, ang, scale, loot)
+local function Arrow(k, x, y, ang, scale, loot, alpha)
     local size = 68 * scale
     local back = 0.453 * size + 4 + math.sin((loot + k * 0.1) * 16) * 4
-    Draw(Pic("arrow" .. k, 8, "hype-arrow"), x - math.cos(ang) * back, y - math.sin(ang) * back, size, size, -ang, 1)
+    Draw(Pic("arrow" .. k, 8, "hype-arrow"), x - math.cos(ang) * back, y - math.sin(ang) * back, size, size, -ang, alpha)
     state.arrows = (state.arrows or 0) + 1
 end
 
--- The ring and the arrows on column `i`'s head: `n` arrows.
-local function Point(lay, i, n, scale, loot)
+-- The ring and the arrows on column `i`'s head: `n` arrows, at `alpha`.
+local function Point(lay, i, n, scale, loot, alpha)
     local mid, hy = Mid(lay, i), math.min(54, lay.head * 0.4)
-    Draw(Pic("ring", 8, "hype-ring"), mid, hy, 96 * scale, 120 * scale, 0, 1)
+    Draw(Pic("ring", 8, "hype-ring"), mid, hy, 96 * scale, 120 * scale, 0, alpha)
     state.ring = i
     -- From the left, unless there is no room there.
     local side = mid - 48 - 68 >= 0 and 1 or -1
-    Arrow(1, mid - side * 48, hy, side == 1 and 0 or math.pi, scale, loot)
+    Arrow(1, mid - side * 48, hy, side == 1 and 0 or math.pi, scale, loot, alpha)
     if n >= 2 and mid + side * (48 + 68) >= 0 and mid + side * (48 + 68) <= scroll:GetWidth() then
-        Arrow(2, mid + side * 48, hy, side == 1 and math.pi or 0, scale, loot)
+        Arrow(2, mid + side * 48, hy, side == 1 and math.pi or 0, scale, loot, alpha)
     end
     if n >= 3 then
-        Arrow(3, mid - side * 40, hy + 66, side == 1 and -0.9 or math.pi + 0.9, scale, loot)
-        Arrow(4, mid - side * 44, hy - 62, side == 1 and 0.8 or math.pi - 0.8, scale, loot)
+        Arrow(3, mid - side * 40, hy + 66, side == 1 and -0.9 or math.pi + 0.9, scale, loot, alpha)
+        Arrow(4, mid - side * 44, hy - 62, side == 1 and 0.8 or math.pi - 0.8, scale, loot, alpha)
     end
 end
 
@@ -523,8 +554,8 @@ end
 local function Dim(lay, loot)
     local h = lay.hype
     local a, lit = 0, nil
-    if loot < HOOK_END then
-        a = 0.6
+    if loot < HOOK_END + DIM_FADE then
+        a = 0.6 * Left(loot, HOOK_END, DIM_FADE)
     elseif loot >= h.spotAt then
         a, lit = loot < h.stampAt and 0.86 or 0.7, h.winner
     elseif loot >= h.placesAt then
@@ -581,23 +612,24 @@ end
 
 -- The hook: the dungeon's name, then LOOT and REVEAL side by side.
 local function Hook(lay, loot)
-    if loot < HOOK[1] or loot >= HOOK_END then return end
+    local left = Left(loot, HOOK_END, HOOK_FADE)
+    if loot < HOOK[1] or left <= 0 then return end
     local W, H = scroll:GetWidth(), scroll:GetHeight()
     local s = ns.ViewedRun and ns.ViewedRun()
     local name = ns.Upper(s and s.name or "")
     local scale, alpha = Slam(loot, HOOK[1], 2.3)
-    if name ~= "" then Show(Word("hook", "G32", 6, name, WHITE), W / 2, H * 0.27, scale, alpha) end
+    if name ~= "" then Show(Word("hook", "G32", 6, name, WHITE), W / 2, H * 0.27, scale, alpha * left) end
     local big = 104 / 64
     local a, b = Word("loot", "A64", 6, "LOOT", WHITE), Word("reveal", "A64", 6, "REVEAL", YELLOW)
     local wa, wb, gap = a.face:GetStringWidth() * big, b.face:GetStringWidth() * big, 30
     local x = W / 2 - (wa + gap + wb) / 2
     if loot >= HOOK[2] then
         scale, alpha = Slam(loot, HOOK[2], 2.3)
-        Show(a, x + wa / 2, H * 0.47, big * scale, alpha)
+        Show(a, x + wa / 2, H * 0.47, big * scale, alpha * left)
     end
     if loot >= HOOK[3] then
         scale, alpha = Slam(loot, HOOK[3], 2.3)
-        Show(b, x + wa + gap + wb / 2, H * 0.47, big * scale, alpha)
+        Show(b, x + wa + gap + wb / 2, H * 0.47, big * scale, alpha * left)
     end
 end
 
@@ -632,40 +664,6 @@ local function Beat(lay, beat, loot)
         Draw(edge, cx, cy, (size + 2 * b) * grow, (size + 2 * b) * grow, 0, 1)
         Draw(big, cx, cy, size * grow, size * grow, 0, 1)
         state.big, state.rays = n, true
-        if since < GOES_AT then
-            local scale, alpha = Slam(loot, beat.S, 2.3)
-            Show(Word("nth", "A44", 6, "#" .. n, YELLOW), cx, math.max(22, top - 24), scale, alpha)
-        end
-        if since >= NAME_AT then
-            local a = math.min(1, (since - NAME_AT) / 0.08)
-            Show(Word("item", "G20", 6, piece.name, q), cx, bottom + 22, 1, a)
-            local kk = EaseOut((since - NAME_AT) / 0.5)
-            local pulse = kk < 1 and 1 + 0.06 * math.sin(loot * 60) or 1 + 0.25 * math.exp(-(since - NAME_AT - 0.5) * 9)
-            Show(Word("price", "A30", 6, Money(piece.v * kk), WHITE), cx, bottom + 52, pulse, a)
-        end
-        if since >= WORD_AT and since < WORD_END then
-            local scale, alpha = Slam(loot, beat.S + WORD_AT, 2.3)
-            Show(Word("word", "A64", 7, WORDS[n] or WORDS[3], n == 1 and YELLOW or WHITE, n == 1 and RED or nil),
-                 cx, cy, WORD_SIZE[loud] / 64 * scale, alpha)
-        end
-        if since >= GOES_AT then
-            -- Who gets it: named under the price, shown by arrows and a ring.
-            local who = lay.players[piece.col]
-            local r, g, b2 = ClassRGB(who.class)
-            local a, b3 = Word("goes", "A36", 6, "GOES TO", WHITE),
-                Word("who", "G36", 6, ns.Upper(DisplayName(who.name)), beat.color or { r, g, b2 })
-            beat.color = b3.color
-            local wa, wb, gap = a.face:GetStringWidth(), b3.face:GetStringWidth(), 12
-            local x = cx - (wa + gap + wb) / 2
-            local scale, alpha = Slam(loot, beat.S + GOES_AT, 1.6)
-            Show(a, x + wa / 2, bottom + 94, scale, alpha)
-            if since >= GOES_AT + 0.08 then
-                scale, alpha = Slam(loot, beat.S + GOES_AT + 0.08, 2.2)
-                Show(b3, x + wa + gap + wb / 2, bottom + 94, scale, alpha)
-            end
-            local k2 = (since - GOES_AT) / SLAM
-            Point(lay, piece.col, loud, k2 < 1 and 1.8 - 0.8 * EaseOut(k2) or 1, loot)
-        end
     elseif loot < beat.L then
         -- Thrown at its pile, turning once on the way.
         local k = EaseIn((since - FLY_AT) / (REVEAL - FLY_AT))
@@ -681,6 +679,46 @@ local function Beat(lay, beat, loot)
         local d = loot - beat.L
         Show(Word("plus", "A22", 9, "+" .. Plain(Money(piece.v)), YELLOW), Mid(lay, piece.col), lay.head + 12 - d * 46,
              1 + 0.6 * math.exp(-d * 9), 1 - EaseIn(d))
+    end
+    -- Its words. Each stays to be read and fades while the rest goes on.
+    local left = Left(loot, beat.S + GOES_AT, NTH_FADE)
+    if left > 0 then
+        local scale, alpha = Slam(loot, beat.S, 2.3)
+        Show(Word("nth", "A44", 6, "#" .. n, YELLOW), cx, math.max(22, top - 24), scale, alpha * left)
+    end
+    left = Left(loot, beat.S + FLY_AT, TEXT_FADE)
+    if since >= NAME_AT and left > 0 then
+        local a = math.min(1, (since - NAME_AT) / 0.08) * left
+        Show(Word("item", "G20", 6, piece.name, q), cx, bottom + 22, 1, a)
+        local kk = EaseOut((since - NAME_AT) / COUNT)
+        local pulse = kk < 1 and 1 + 0.06 * math.sin(loot * 60) or 1 + 0.25 * math.exp(-(since - NAME_AT - COUNT) * 9)
+        Show(Word("price", "A30", 6, Money(piece.v * kk), WHITE), cx, bottom + 52, pulse, a)
+    end
+    left = Left(loot, beat.S + WORD_AT + WORD_HOLD, WORD_FADE)
+    if since >= WORD_AT and left > 0 then
+        local scale, alpha = Slam(loot, beat.S + WORD_AT, 2.3)
+        Show(Word("word", "A64", 7, WORDS[n] or WORDS[3], n == 1 and YELLOW or WHITE, n == 1 and RED or nil),
+             cx, cy, WORD_SIZE[loud] / 64 * scale, alpha * left)
+    end
+    left = Left(loot, beat.L, GOES_FADE)
+    if since >= GOES_AT and left > 0 then
+        -- Who gets it: named under the price, shown by arrows and a ring,
+        -- through the throw and a moment after the landing.
+        local who = lay.players[piece.col]
+        local r, g, b = ClassRGB(who.class)
+        local goes, name = Word("goes", "A36", 6, "GOES TO", WHITE),
+            Word("who", "G36", 6, ns.Upper(DisplayName(who.name)), beat.color or { r, g, b })
+        beat.color = name.color
+        local wa, wb, gap = goes.face:GetStringWidth(), name.face:GetStringWidth(), 12
+        local x = cx - (wa + gap + wb) / 2
+        local scale, alpha = Slam(loot, beat.S + GOES_AT, 1.6)
+        Show(goes, x + wa / 2, bottom + 94, scale, alpha * left)
+        if since >= GOES_AT + 0.08 then
+            scale, alpha = Slam(loot, beat.S + GOES_AT + 0.08, 2.2)
+            Show(name, x + wa + gap + wb / 2, bottom + 94, scale, alpha * left)
+        end
+        local k2 = (since - GOES_AT) / SLAM
+        Point(lay, piece.col, loud, k2 < 1 and 1.8 - 0.8 * EaseOut(k2) or 1, loot, left)
     end
     -- The replay: the best falls again, twice, where it lies.
     if h.best == beat and piece.box and piece.x then
@@ -699,14 +737,16 @@ local function Around(lay, loot)
     local h = lay.hype
     if not h.best then return end
     local W, H = scroll:GetWidth(), scroll:GetHeight()
-    if loot >= h.blackAt and loot < h.best.S then
-        local black = Pic("black", 13)
-        black:SetColorTexture(0, 0, 0, 1)
-        Draw(black, W / 2 - shakeX, H / 2 - shakeY, W, H, 0, 1)
-        local text = "and then..."
-        local shown = text:sub(1, math.floor(math.min(1, (loot - h.blackAt) / 0.2) * #text))
-        if shown ~= "" then Show(Word("then", "G20", 14, shown, WHITE), W / 2, H * 0.45, 1, 1) end
-        state.black = true
+    local left = Left(loot, h.best.S, THEN_FADE)
+    if loot >= h.blackAt and left > 0 then
+        if loot < h.best.S then
+            local black = Pic("black", 13)
+            black:SetColorTexture(0, 0, 0, 1)
+            Draw(black, W / 2 - shakeX, H / 2 - shakeY, W, H, 0, 1)
+            state.black = true
+        end
+        -- All at once, and over the flash that follows: there to be read.
+        Show(Word("then", "G20", 16, "and then...", WHITE), W / 2, H * 0.45, 1, left)
     end
     if loot >= h.replayFrom and loot < h.replayTo + ZOOM_OUT then
         local tag = Pic("replay", 9)
@@ -726,11 +766,12 @@ end
 local function Verdict(lay, loot)
     local h = lay.hype
     local W, H = scroll:GetWidth(), scroll:GetHeight()
-    if loot < h.spotAt then
+    local left = Left(loot, h.spotAt, TAG_FADE)
+    if left > 0 then
         for k, tag in ipairs(h.tags) do
             if loot >= tag.t then
                 local scale, alpha = Slam(loot, tag.t, 2.6)
-                Show(Word("tag" .. k, "A56", 9, tag.text, WHITE), Mid(lay, tag.col), lay.head + 70, scale, alpha)
+                Show(Word("tag" .. k, "A56", 9, tag.text, WHITE), Mid(lay, tag.col), lay.head + 70, scale, alpha * left)
             end
         end
     end
@@ -820,6 +861,26 @@ local function Play(what)
     if kit then pcall(PlaySound, kit, "SFX") end
 end
 
+local function StopTension()
+    if type(tension) == "number" and StopSound then pcall(StopSound, tension, 300) end
+    tension = nil
+end
+
+-- The tension sound runs while `loot` is in one of the plan's stretches.
+local function Tense(lay, loot, over)
+    local want = false
+    if lay.sound and not over then
+        for _, stretch in ipairs(lay.hype.tense) do
+            if loot >= stretch[1] and loot < stretch[2] then want = true end
+        end
+    end
+    if want and not tension then
+        tension = ns.Coins.Play("tension") or true
+    elseif not want and tension then
+        StopTension()
+    end
+end
+
 -- Draws all of it as it is `loot` seconds into the loot (the hook starts
 -- at 0, the race's own beat before it). `over`: the cut is made, the run
 -- is on show, and only the flash is left, `since` seconds old.
@@ -855,11 +916,12 @@ function Hype.Apply(lay, loot, over, since)
         if not t.used then t:Hide() end
     end
     -- What happened since the last moment drawn is heard, once.
-    if lay.sound and lastLoot and loot > lastLoot and not over then
+    if lay.sound and lastLoot and loot > lastLoot then
         for _, e in ipairs(h.sounds) do
             if e.t > lastLoot and e.t <= loot then Play(e.what) end
         end
     end
+    Tense(lay, loot, over)
     lastLoot = loot
     state.zoom = not over and ZoomAt(h, loot) or 1
 end
@@ -878,6 +940,7 @@ function Hype.Stop()
         CloseUp(c, false)
     end
     if ov then ov:Hide() end
+    StopTension()
     for key in pairs(state) do
         if key ~= "words" then state[key] = nil end
     end

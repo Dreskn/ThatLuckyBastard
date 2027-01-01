@@ -111,21 +111,24 @@ local function WordAt(id)
     local w = words[id]
     return w.__points[1][4] * w.__scale, -w.__points[1][5] * w.__scale, w.__scale, w:GetAlpha()
 end
+local function AlphaOf(id) return (select(4, WordAt(id))) end
 local function PicOf(id)
     local _, pics = Hype.Parts()
     return pics[id]
 end
--- The sounds played, by what they are for. Two of Hype's are the race's
--- own kits under another name: here each has a kit to itself.
-local heard = {}
-Hype.SOUNDS.slam, Hype.SOUNDS.reveal = { "TEST_SLAM", 1 }, { "TEST_REVEAL", 2 }
+-- The sounds played, by what they are for. One of Hype's is the race's
+-- own kit under another name: here each has a kit to itself. The tension
+-- sound has a handle, to stop it with.
+local heard, stopped = {}, 0
+Hype.SOUNDS.reveal = { "TEST_REVEAL", 2 }
 for what, sound in pairs(ns.Coins.SOUNDS) do SOUNDKIT[sound[1]] = "kit " .. what end
 for what, sound in pairs(Hype.SOUNDS) do SOUNDKIT[sound[1]] = "kit " .. what end
 PlaySound = function(kit)
     local what = type(kit) == "string" and kit:match("^kit (%a+)$")
     if what then heard[what] = (heard[what] or 0) + 1 end
-    return true
+    return true, what == "tension" and 4242 or nil
 end
+StopSound = function(handle) if handle == 4242 then stopped = stopped + 1 end end
 local function Heard(what) return heard[what] or 0 end
 
 print("-- the switch")
@@ -191,8 +194,13 @@ At(0.9)
 local lx = WordAt("loot")
 local rx = WordAt("reveal")
 check(Said("reveal") == "REVEAL" and lx < rx, "then REVEAL, to its right")
-At(1.6)
-check(next(Now().words) == nil and Now().dim == 0, "then the hook is gone, and the dark with it")
+At(1.45)
+check(AlphaOf("reveal") == 1 and Now().dim == 0.6, "whole for a second and a half")
+At(1.7)
+check(Said("reveal") == "REVEAL" and AlphaOf("reveal") < 1 and AlphaOf("reveal") > 0 and Now().dim > 0 and Now().dim < 0.6,
+      "then it fades, and the dark with it, while the loot starts coming")
+At(2.05)
+check(next(Now().words) == nil and Now().dim == 0, "half a second, and it is gone")
 
 print("-- the first drop, thrown in")
 local thrown, grown, flying = 0, 0, nil
@@ -230,21 +238,32 @@ At(b.S + 0.95)
 check(Said("price") == (ns.Money(20000):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) and Said("word") == "NOT BAD",
       "the price all there, and a word across it: NOT BAD")
 At(b.S + 1.3)
-check(Said("word") == nil and Said("goes") == "GOES TO" and Said("who") == "SELA MARROW"
-      and Now().lit == b.piece.col and Now().ring == b.piece.col and Now().arrows >= 1 and Said("nth") == nil,
+check(Said("goes") == "GOES TO" and Said("who") == "SELA MARROW"
+      and Now().lit == b.piece.col and Now().ring == b.piece.col and Now().arrows >= 1,
       "then who gets it: named, lit, ringed, with an arrow")
+check(Said("word") == "NOT BAD" and AlphaOf("word") == 1 and Said("nth") == "#3" and AlphaOf("nth") < 1,
+      "its word still whole to be read, its number going")
 local gx = WordAt("goes")
 local wx = WordAt("who")
 check(gx < wx, "the name after GOES TO")
 At(b.S + 1.75)
-check(Now().big == 3 and not Now().rays and Now().dim == 0 and Said("goes") == nil and not three.box:IsShown(),
-      "then it is thrown at its pile: the dark and the words gone")
+check(Now().big == 3 and not Now().rays and Now().dim == 0 and not three.box:IsShown(),
+      "then it is thrown at its pile: the dark gone")
+check(Said("goes") == "GOES TO" and AlphaOf("goes") == 1 and AlphaOf("word") < 1 and AlphaOf("word") > 0
+      and AlphaOf("item") < 1 and Said("nth") == nil,
+      "who gets it stays through the throw, while its word, its name and its price fade")
 At(b.L + 0.05)
 check(three.box:IsShown() and Now().big == nil and Now().flash > 0 and Said("plus"):sub(1, 1) == "+",
       "it lands: a flash, and what it adds floating up")
-At(b.L + 0.6)
-check(Near(plan.live[b.piece.col], 20000, 1) and Now().hearts > 0,
-      "the column's total has taken it in, and hearts float up the edge")
+At(b.L + 0.3)
+check(Said("who") == "SELA MARROW" and AlphaOf("who") < 1 and AlphaOf("who") > 0 and Now().ring == b.piece.col
+      and Said("word") == nil and Said("item") == nil,
+      "who gets it fades after the landing, with the ring; the rest is gone")
+At(b.L + 0.65)
+check(Near(plan.live[b.piece.col], 20000, 1) and Now().hearts > 0 and Said("who") == nil and Now().ring == nil,
+      "the column's total has taken it in, hearts float up the edge, and the name is gone")
+check(h.beats[2].S < b.L + 0.6 and h.beats[2].S == h.beats[2].L - 1.87,
+      "the next one came in meanwhile: nothing waited for the words")
 b = h.beats[2]
 At(b.S + 0.95)
 check(Now().big == 2 and Said("word") == "NO WAY" and Near(PicOf("big").__w, 190, 4), "the second: bigger, NO WAY")
@@ -256,6 +275,9 @@ At(h.blackAt + 0.25)
 check(Now().black and Said("then") == "and then...", "a cut to black: and then...")
 At(b.S + 0.02)
 check(not Now().black and Now().flash > 0.9 and Now().big == 1, "a white flash, and there it is")
+check(Said("then") == "and then..." and AlphaOf("then") > 0.9, "the words still there over the flash")
+At(b.S + 0.55)
+check(Said("then") == nil, "fading out in half a second")
 At(b.S + 0.95)
 check(Said("word") == "WHAT?!" and Near(PicOf("big").__w, 240, 8), "the biggest, WHAT?!")
 At(b.S + 1.4)
@@ -293,8 +315,11 @@ At(h.tags[4].t + 0.2)
 check(Said("tag4") == "2ND" and Said("tag1") == "5TH" and Said("first") == nil and Now().stamp == nil,
       "every place but the first")
 At(h.spotAt + 0.1)
-check(Said("tag1") == nil and Now().lit == ColOf("Mira Vale") and Near(Now().dim, 0.86) and Now().stamp == nil,
-      "a spotlight on the winner: the places gone, the rest dark")
+check(Now().lit == ColOf("Mira Vale") and Near(Now().dim, 0.86) and Now().stamp == nil
+      and Said("tag4") == "2ND" and AlphaOf("tag4") < 1 and AlphaOf("tag4") > 0,
+      "a spotlight on the winner: the rest dark, the places fading")
+At(h.spotAt + 0.45)
+check(Said("tag1") == nil and Said("tag4") == nil, "and gone before the stamp")
 At(h.stampAt + 0.5)
 check(Now().stamp == ColOf("Mira Vale") and PicOf("lucky"):IsShown() and Said("first") == "1ST"
       and Now().confetti > 50 and Now().ring == ColOf("Mira Vale") and Now().arrows >= 3,
@@ -356,19 +381,44 @@ curtain.__scripts.OnClick(curtain, "LeftButton")
 Reset()
 
 print("-- sounds")
-heard = {}
+heard, stopped = {}, 0
 Run(9205, "Loud Keep", FIVE, LOOT)
 began = nil
 Leave()
 At(0.01)
 h = Lay().hype
 for step = 1, 180 do At(step * 0.1) end
-check(Heard("slam") == 3 + 2 + 4 and Heard("reveal") == 3 and Heard("word") == 3 and Heard("robbed") == 1
-      and Heard("stamp") == 1 and Heard("fanfare") == 1 and Heard("tension") == 0,
-      ("its own sounds, each once: %d slams, %d reveals, %d words"):format(Heard("slam"), Heard("reveal"), Heard("word")))
-check(Heard("finale") == 3, "and the race's own for the three landings")
+check(Heard("drum") == 3 and Heard("reveal") == 3 and Heard("word") == 3 and Heard("goes") == 3
+      and Heard("place") == 4 and Heard("robbed") == 1,
+      ("a drum for each word of the hook, and for each of the three its entrance, its word and who gets it; "
+       .. "a ping for each place (%d drums, %d pings)"):format(Heard("drum"), Heard("place")))
+check(Heard("clink") == 18, ("coins clink as each price counts up: six each (%d)"):format(Heard("clink")))
+check(Heard("tension") == 4 and stopped == 4,
+      ("the tension sound under each price and under the spotlight, stopped each time (%d, %d)"):format(Heard("tension"), stopped))
+check(Heard("finale") == 3 + 2, "the landing's own sound for the three landings and the two replayed")
+check(Heard("stamp") == 1 and Heard("fanfare") == 1 and Heard("cheer") == 1 and Heard("cut") == 1,
+      "the stamp: three sounds at once; and one for the cut")
 Reset()
-heard = {}
+-- A click in the middle of a stretch of tension stops it.
+heard, stopped = {}, 0
+Run(9212, "Tense Keep", FIVE, LOOT)
+began = nil
+Leave()
+At(0.01)
+h = Lay().hype
+At(h.beats[1].S + 0.2)
+At(h.beats[1].S + 0.5)
+check(Heard("tension") == 1 and stopped == 0, "under a price, it runs")
+At(h.beats[1].S + 0.9)
+check(stopped == 1, "until the word")
+At(h.blackAt - 0.05)
+local so_far = Heard("tension")
+At(h.blackAt + 0.1)
+check(Heard("tension") == so_far + 1 and stopped == so_far, "for the best it starts with the black")
+curtain.__scripts.OnClick(curtain, "LeftButton")
+check(stopped == so_far + 1, "a click stops it with the rest")
+Reset()
+heard, stopped = {}, 0
 o.ceremonySound = false
 Run(9206, "Quiet Keep", FIVE, LOOT)
 began = nil
